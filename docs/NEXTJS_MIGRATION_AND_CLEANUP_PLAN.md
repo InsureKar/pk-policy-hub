@@ -79,18 +79,25 @@ An insurance BMS is fundamentally an accounting system:
 
 ---
 
-## 2. Clerk Authentication Architecture & RBAC
+## 2. Clerk Authentication Architecture & RBAC (Headless / Free Tier)
 
-Replacing Supabase Auth with **Clerk (`@clerk/nextjs`)** provides enterprise-grade identity, session management, and role-based access control (RBAC).
+Replacing Supabase Auth with **Clerk (`@clerk/nextjs`)** provides enterprise-grade identity, session management, and role-based access control (RBAC). 
+
+> [!IMPORTANT]
+> **Zero UI Change & Free Tier Headless Model:**
+> - **Zero Cost (Free Tier):** Clerk provides up to **10,000 Monthly Active Users (MAUs)** with full API, session management, and webhook capabilities at **$0/month** without purchasing enterprise tiers.
+> - **No Clerk-Hosted Pages / No Modals:** The application does **NOT** use Clerk's hosted sign-in portals or default pre-built components.
+> - **100% Preserved Brand UI (Headless API):** The login interface uses Clerk's **Custom Flow / Headless Client API (`useSignIn`)** running silently in the background behind our **exact existing split-screen UI layout** (preserving the left brand panel with "InsureBroker", feature badges, and right-hand credential inputs).
 
 ```
 ┌────────────────────────────────────────────────────────┐
-│                   Clerk Auth Engine                    │
+│             Clerk Headless Auth Engine                 │
 ├────────────────────────────────────────────────────────┤
+│  • Custom Login UI (100% Preserved existing design)    │
+│  • Clerk Client SDK `useSignIn().signIn.create()`      │
 │  • Edge Middleware Protection (clerkMiddleware)        │
 │  • Enterprise RBAC via publicMetadata (admin/mgmt/do)  │
 │  • Automatic Session Expiry & Inactivity Timeout       │
-│  • Multi-Factor Authentication (MFA / SMS / TOTP)      │
 │  • Svix Webhook Sync -> PostgreSQL `profiles` table    │
 └──────────────────────────┬─────────────────────────────┘
                            │
@@ -100,6 +107,145 @@ Replacing Supabase Auth with **Clerk (`@clerk/nextjs`)** provides enterprise-gra
 │            PostgreSQL Database (Drizzle ORM)           │
 │  `profiles.clerk_user_id` <--> `user_roles.role`       │
 └────────────────────────────────────────────────────────┘
+```
+
+### 2.0 Pixel-Identical Custom Login Component (`src/app/(auth)/sign-in/page.tsx`)
+The sign-in screen faithfully preserves the exact visual presentation from the current prototype (`src/routes/auth.tsx`), powered entirely by Clerk's Headless API:
+
+```tsx
+"use client";
+
+import { useSignIn } from "@clerk/nextjs";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Shield, ArrowLeft } from "lucide-react";
+import { toast } from "sonner";
+
+export default function SignInPage() {
+  const { isLoaded, signIn, setActive } = useSignIn();
+  const [mode, setMode] = useState<"signin" | "forgot">("signin");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const router = useRouter();
+
+  const handleSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isLoaded) return;
+    setBusy(true);
+
+    try {
+      const result = await signIn.create({
+        identifier: email,
+        password: password,
+      });
+
+      if (result.status === "complete") {
+        await setActive({ session: result.createdSessionId });
+        router.push("/dashboard");
+      } else {
+        toast.error("Additional verification required. Please contact administrator.");
+      }
+    } catch (err: any) {
+      toast.error(err.errors?.[0]?.longMessage || "Invalid email or password");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isLoaded) return;
+    setBusy(true);
+
+    try {
+      await signIn.create({
+        strategy: "reset_password_email_code",
+        identifier: email,
+      });
+      toast.success("Password reset code sent. Please check your inbox.");
+      setMode("signin");
+    } catch (err: any) {
+      toast.error(err.errors?.[0]?.longMessage || "Unable to send reset code.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen grid lg:grid-cols-2">
+      {/* Left Brand Panel — 100% Preserved Design */}
+      <div className="hidden lg:flex flex-col justify-between p-12 bg-sidebar text-sidebar-foreground">
+        <div className="flex items-center gap-2">
+          <div className="w-10 h-10 rounded-md bg-sidebar-primary text-sidebar-primary-foreground grid place-items-center font-bold">IB</div>
+          <div className="font-semibold text-lg">InsureBroker</div>
+        </div>
+        <div>
+          <h2 className="text-3xl font-semibold leading-tight">Insurance brokerage,<br/>built for Pakistan.</h2>
+          <p className="mt-4 text-sidebar-foreground/70 max-w-md">
+            Clients, deals, pipeline, renewals, documents, income — one platform for your entire team.
+          </p>
+          <div className="mt-8 grid grid-cols-3 gap-3 text-sm">
+            {["Pipeline","Commissions","Renewals","Documents","Income","Analytics"].map((t) => (
+              <div key={t} className="rounded-md bg-sidebar-accent/60 px-3 py-2 text-sidebar-accent-foreground">{t}</div>
+            ))}
+          </div>
+        </div>
+        <div className="text-xs text-sidebar-foreground/60 flex items-center gap-2">
+          <Shield className="w-3.5 h-3.5"/> Role-based access · Encrypted at rest · Admin-provisioned accounts
+        </div>
+      </div>
+
+      {/* Right Form Panel — 100% Preserved Design with Headless Clerk API */}
+      <div className="flex items-center justify-center p-6">
+        <div className="w-full max-w-md">
+          {mode === "signin" ? (
+            <>
+              <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
+              <p className="text-sm text-muted-foreground mt-1">Use the credentials provided by your administrator.</p>
+              <form onSubmit={handleSignIn} className="mt-6 space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="email">Work email</Label>
+                  <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email"/>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="password">Password</Label>
+                    <button type="button" onClick={() => setMode("forgot")} className="text-xs text-primary hover:underline">Forgot password?</button>
+                  </div>
+                  <Input id="password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password"/>
+                </div>
+                <Button type="submit" className="w-full" disabled={busy}>
+                  {busy ? "Signing in..." : "Sign in"}
+                </Button>
+              </form>
+            </>
+          ) : (
+            <>
+              <button onClick={() => setMode("signin")} className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground mb-4">
+                <ArrowLeft className="w-3.5 h-3.5"/> Back to sign in
+              </button>
+              <h1 className="text-2xl font-semibold tracking-tight">Reset password</h1>
+              <p className="text-sm text-muted-foreground mt-1">Enter your work email and we'll send a recovery link.</p>
+              <form onSubmit={handleForgotPassword} className="mt-6 space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="reset-email">Work email</Label>
+                  <Input id="reset-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email"/>
+                </div>
+                <Button type="submit" className="w-full" disabled={busy}>
+                  {busy ? "Sending..." : "Send reset link"}
+                </Button>
+              </form>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 ```
 
 ### 2.1 Role-Based Access Control (RBAC) Specification & Governance Matrix
@@ -526,9 +672,160 @@ In the legacy codebase, "Won Business" and "Tagged Business" diverge due to thre
 4. **Automated Mathematical Parity Suite**:
    A continuous integration test suite runs nightly, asserting that $\text{Tagged Premium}$ matches $\text{Net Premium} \times \text{Base \%}$ across 100% of won records with `0.00` allowable variance.
 
-### 4.8 UI/UX Standard: Searchable `<UserCombobox />` Across All Dropdowns
-* **Current Issue:** User selectors across `/permissions`, `/deals`, `/leads/unassigned`, `/teams`, and `/tasks` use plain `<Select>` lists, making it slow and error-prone to pick from 19+ staff members.
-* **Solution:** Replace every user, client, and team `<Select>` with a shared searchable **`<UserCombobox />`** built on Radix `Popover` + `cmdk` (already in `package.json`), filtering instantaneously by **Name, Email, Designation, and Team**—and automatically scoping selectable users (e.g., Team Leads only see DOs inside their own team).
+### 4.8 Strict UI Invariance & Universal Searchable Dropdowns for All Database Data
+
+#### 1. The Strict UI Invariance Rule (Zero Unsolicited Design Changes)
+During the Next.js 15 migration, the user interface must remain **pixel-identical** to the existing production system:
+* **Preserve Exact Page Layouts:** Every screen (Dashboard, Deals, Pipeline, Accounts, Invoices, Operations, Travel, Settings, and Auth) preserves its exact component hierarchy, margins, grid structure, and visual rhythm.
+* **Preserve Typography & Color Tokens:** Maintain exact Tailwind CSS variables, sidebar colors (`bg-sidebar`, `text-sidebar-foreground`), badge palettes, button variants, and borders.
+* **Preserve Existing User Workflows:** No forms, table actions, filters, or modals are re-architected visually—only the backend plumbing (Server Actions, RSCs, Drizzle ORM, Clerk Headless API) is modernized.
+
+#### 2. Universal Searchable Dropdowns for All Dynamic Database Data
+While maintaining 100% visual styling parity, **every dropdown that consumes dynamic data from PostgreSQL is upgraded to a high-performance Searchable Combobox**. Standard `<Select>` elements with dozens or hundreds of database records become unmanageable; upgrading them allows instant search filtering while keeping the closed trigger button visually indistinguishable from standard selects.
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│             DYNAMIC DATABASE DROPDOWN UPGRADE CATALOG                  │
+├─────────────────────────┬──────────────────────────┬───────────────────┤
+│ Field / Entity          │ Dynamic Data Source      │ Search Attributes │
+├─────────────────────────┼──────────────────────────┼───────────────────┤
+│ **Client Selector**     │ `clients` table          │ Name, CNIC, Phone │
+│ **Insurance Company**   │ `insurance_companies`    │ Insurer Name      │
+│ **Insurance Type**      │ `insurance_types`        │ Class / Type Name │
+│ **Deal Stage**          │ `deal_stages`            │ Stage Name        │
+│ **Assigned DO / Agent** │ `profiles` (scoped)      │ Full Name, Email  │
+│ **Assigned Team Lead**  │ `profiles` (team_lead)   │ Full Name, Team   │
+│ **Team Selector**       │ `teams` table            │ Team Name         │
+│ **Lead Source**         │ `lead_sources` table     │ Source Name       │
+│ **Referral Partner**    │ `referral_leads` / Part. │ Partner Name      │
+└─────────────────────────┴──────────────────────────┴───────────────────┘
+```
+
+#### 3. Reusable Component Specification (`src/components/shared/SearchableSelect.tsx`)
+Built with Radix UI `Popover` + `cmdk` (already installed). The trigger button mirrors the exact height, border, font, placeholder, and chevron styling of standard shadcn/Radix `<SelectTrigger>`:
+
+```tsx
+"use client";
+
+import * as React from "react";
+import { Check, ChevronsUpDown, Search } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+
+export interface SearchableOption {
+  value: string;
+  label: string;
+  sublabel?: string; // e.g. Phone, CNIC, or Team Name
+}
+
+interface SearchableSelectProps {
+  options: SearchableOption[];
+  value?: string;
+  onValueChange: (value: string) => void;
+  placeholder?: string;
+  searchPlaceholder?: string;
+  emptyText?: string;
+  disabled?: boolean;
+  className?: string;
+}
+
+export function SearchableSelect({
+  options,
+  value,
+  onValueChange,
+  placeholder = "Select option...",
+  searchPlaceholder = "Search...",
+  emptyText = "No results found.",
+  disabled = false,
+  className,
+}: SearchableSelectProps) {
+  const [open, setOpen] = React.useState(false);
+
+  const selectedOption = React.useMemo(
+    () => options.find((opt) => opt.value === value),
+    [options, value]
+  );
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        {/* Trigger styled EXACTLY like standard SelectTrigger */}
+        <Button
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          disabled={disabled}
+          className={cn(
+            "w-full h-9 px-3 py-2 text-sm justify-between font-normal bg-background border-input hover:bg-background/80 shadow-xs",
+            !value && "text-muted-foreground",
+            className
+          )}
+        >
+          <span className="truncate">
+            {selectedOption ? selectedOption.label : placeholder}
+          </span>
+          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+        <Command>
+          <CommandInput placeholder={searchPlaceholder} className="h-9" />
+          <CommandList className="max-h-60 overflow-y-auto">
+            <CommandEmpty className="p-3 text-xs text-muted-foreground text-center">
+              {emptyText}
+            </CommandEmpty>
+            <CommandGroup>
+              {options.map((option) => (
+                <CommandItem
+                  key={option.value}
+                  value={`${option.label} ${option.sublabel || ""}`}
+                  onSelect={() => {
+                    onValueChange(option.value);
+                    setOpen(false);
+                  }}
+                  className="flex items-center justify-between text-sm py-2 px-3 cursor-pointer"
+                >
+                  <div className="flex flex-col truncate pr-2">
+                    <span className="truncate font-medium">{option.label}</span>
+                    {option.sublabel && (
+                      <span className="text-xs text-muted-foreground truncate">
+                        {option.sublabel}
+                      </span>
+                    )}
+                  </div>
+                  <Check
+                    className={cn(
+                      "h-4 w-4 shrink-0 text-primary",
+                      value === option.value ? "opacity-100" : "opacity-0"
+                    )}
+                  />
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+```
+
+* **Zero Visual Deviation:** When closed, `SearchableSelect` displays the exact same height, typography, border, and chevron icon as standard selects across the BMS.
+* **Instant Type-Ahead Search:** Supports instantaneous multi-word fuzzy matching across primary and secondary attributes (e.g. typing a client's CNIC or phone number immediately filters the client list).
+* **Keyboard Accessible:** Users can navigate options using Arrow Up/Down and hit Enter to select, matching high-volume data-entry speeds.
 
 ---
 
