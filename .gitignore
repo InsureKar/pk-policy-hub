@@ -30,6 +30,9 @@ dist-ssr
 # ---------------------------------------------------------------------------
 .env.local
 .env.*.local
+.env.new
+.env.nextjs
+.env.production
 
 # Wrangler / Cloudflare
 .wrangler/
