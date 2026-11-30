@@ -1,21 +1,12 @@
-<!-- LOVABLE:BEGIN -->
-> [!IMPORTANT]
-> This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
-> published git history — force pushing, or rebasing/amending/squashing commits
-> that are already pushed — as it rewrites history on Lovable's side and the
-> user will likely lose their project history.
->
-> Commits you push to the connected branch sync back to Lovable and show up in
-> the editor, so keep the branch in a working state.
-<!-- LOVABLE:END -->
+# Insurekar BMS — Engineering & Architecture Rules
 
-- Client creation and editing share the Clients form; edits submit only changed information through the existing browser client and RLS, preserving ownership, permissions and linked deal data.
-- Deal correction controls use an explicit schema-field catalog, exclude generated financial and audit-identity fields, and write through the authenticated browser client and RLS; ordinary-user instalment locks remain separate from manager correction access.
-- Applied accounting-payment corrections use a database trigger that replays the existing specific-instalment-first/FIFO allocation and rejects mixed manual balances or settled commission conflicts rather than silently corrupting balances; payment insertion and financial rates stay unchanged.
-- New deals use a stable per-attempt submission key and a SECURITY INVOKER database RPC with an advisory lock and unique index; retries return the authorized existing deal without replaying linked inserts, preserving RLS and existing triggers. Save handlers acquire a synchronous guard before awaiting requests.
-- Travel Posting delivery tracking lives in a separate role-restricted table, never the reconciliation status; absent legacy tracking rows use the default, so ordinary reads and unrelated posting edits cannot expose or overwrite it.
-- Refunds access is enforced in the database through refund_allows()/can_see_refund(); remarks live in a separate table so they can be permission-gated — keep UI checks aligned with these functions.
-- Refund attachments use a separate private bucket and refund-linked metadata; document reads follow refund visibility and uploads require refund edit access, preventing owner-only storage policies from exposing another user's refund.
-- Dashboard overview publishes its filtered deal IDs to the dashboard cards; cards intersect those IDs with their existing visibility-scoped data and retain the centralized financial engine, so period/DO selection stays consistent without duplicating date rules or changing unrelated charts and targets.
-- Deal Excel exports use paginated authenticated browser reads, existing visibility scope, and stored values; a separate creation-date period selector and prepared-download step avoid changing list filters or financial logic.
-- Travel policy commission above 45% is allowed for all users; a DB trigger sets travel_posting_rows.commission_approval (pending for non-managers, notifies Admin/Management) and only managers can change it — approval is a flag only and never alters posting calculations.
+- **Framework & Auth Architecture:** The application runs on **Next.js 15 (App Router)** with **Clerk (`@clerk/nextjs`)** headless authentication (`useSignIn` in `src/app/(auth)/sign-in/page.tsx`) and **Drizzle ORM** (`src/db/`) over pooled PostgreSQL (`prepare: false` for Supavisor/PgBouncer port `6543`).
+- **4-Tier RBAC Enforcement:** All Server Components, Server Actions, and Route Handlers must enforce `requireSession()`, `assertAdmin()`, `assertCanDeleteMasterData()`, `assertManagementOrAdmin()`, or `assertTeamLeadOrAbove()` from `src/lib/rbac.ts` against PostgreSQL directly (never rely solely on middleware or JWT claims). **Management cannot delete master data** (`insurance_companies`, `insurance_types`, `deal_stages`, `lead_sources`).
+- **Strict UI Invariance & Searchable Dropdowns:** Preserve exact existing layouts, colors, typography, and component structure. All dynamic database dropdowns (Clients, Insurers, Insurance Types, Stages, Teams, DOs/Team Leads, Lead Sources, Referral Partners) must use `SearchableSelect` (`src/components/shared/SearchableSelect.tsx`).
+- **DO vs. Team Lead Attribution (Bug #1 Invariant):** Never conflate `assigned_do_id` (direct producer) with `team_lead_id` (supervisory branch). All production queries must use `buildProductionFilter()` / `matchesProductionScope()` from `src/lib/services/production-attribution.service.ts`.
+- **Won vs. Tagged Business Parity (Bug #2 Invariant):** All financial aggregations must use `Decimal.js` via `src/lib/services/financial-metrics.service.ts`, enforcing `Tagged Premium = Net Premium * (snapshot_base_percentage / 100)` with `0.00` variance.
+- **Referral Leads Pipeline:** Bulk CSV/XLSX ingestion (`lead_batches` + `referral_leads`) is restricted to Admin/Management. Tier-1 assignment (partner filter → Team Lead) is Admin/Management only; Tier-2 assignment (Team Lead → subordinate DO in own team) is enforced in `src/actions/leads.actions.ts`.
+- **Safe Schema Migrations:** Never run `drizzle-kit push` against a database containing custom PostgreSQL triggers, RLS policies, and RPCs. Author idempotent SQL migrations in `drizzle/migrations/`.
+- **Client Edits:** Client creation and editing submit only changed fields (`updateClientDeltaAction`), preserving ownership, permissions, and linked deal data.
+- **Deal Corrections & Idempotency:** Deal correction controls use an explicit schema-field catalog, exclude generated financial and audit-identity fields, and enforce `submission_key` idempotency on new deals.
+- **Accounting & Travel Integrity:** Applied payment corrections replay specific-instalment-first/FIFO allocation; Travel Posting delivery tracking lives in a separate role-restricted table; Travel policy commission above 45% sets `commission_approval` flag without altering calculations; Refunds and attachments use private storage and permission-gated tables.
