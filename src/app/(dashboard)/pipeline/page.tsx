@@ -79,7 +79,7 @@ export default async function PipelinePage() {
                 {stageDeals.slice(0, 20).map((d) => (
                   <Link
                     key={d.id}
-                    href="/deals"
+                    href={`/deals/${d.id}`}
                     className="block rounded-md border p-2.5 hover:bg-muted/40 transition-colors"
                   >
                     <div className="flex items-center justify-between text-xs font-medium">

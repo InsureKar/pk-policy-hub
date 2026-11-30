@@ -145,7 +145,14 @@ export function DealsClient({
             <tbody className="divide-y divide-border">
               {filtered.map((d) => (
                 <tr key={d.id} className="hover:bg-muted/30 transition-colors">
-                  <td className="px-4 py-3 font-medium">{d.dealNumber}</td>
+                  <td className="px-4 py-3 font-medium">
+                    <Link
+                      href={`/deals/${d.id}`}
+                      className="text-primary hover:underline"
+                    >
+                      {d.dealNumber}
+                    </Link>
+                  </td>
                   <td className="px-4 py-3">{d.clientName}</td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {d.companyName}

@@ -1,36 +1,36 @@
-import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
+import { clerkMiddleware } from "@clerk/nextjs/server";
 
-const isPublicRoute = createRouteMatcher([
-  "/sign-in(.*)",
-  "/sign-up(.*)",
-  "/api/webhooks(.*)",
-]);
+const PUBLIC_PREFIXES = ["/sign-in", "/sign-up", "/api/webhooks"];
 
-const isAdminRoute = createRouteMatcher(["/admin(.*)"]);
-const isManagementRoute = createRouteMatcher([
-  "/operations/reports(.*)",
-  "/operations/performance(.*)",
-]);
+function isPublicPath(pathname: string): boolean {
+  return PUBLIC_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
 
 export default clerkMiddleware(async (auth, req) => {
-  if (!isPublicRoute(req)) {
+  const { pathname } = req.nextUrl;
+
+  if (!isPublicPath(pathname)) {
     await auth.protect();
   }
 
   const { sessionClaims } = await auth();
-  const metadata = sessionClaims?.metadata as
-    | { role?: string }
-    | undefined;
+  const metadata = sessionClaims?.metadata as { role?: string } | undefined;
   const role = metadata?.role;
 
-  if (isAdminRoute(req) && role !== "admin") {
+  if (
+    (pathname === "/admin" || pathname.startsWith("/admin/")) &&
+    role !== "admin"
+  ) {
     return new Response("Forbidden: Super Admin access required", {
       status: 403,
     });
   }
 
   if (
-    isManagementRoute(req) &&
+    (pathname.startsWith("/operations/reports") ||
+      pathname.startsWith("/operations/performance")) &&
     role !== "admin" &&
     role !== "management"
   ) {
