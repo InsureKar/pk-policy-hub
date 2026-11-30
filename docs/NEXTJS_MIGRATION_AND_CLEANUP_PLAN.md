@@ -1243,6 +1243,127 @@ USING gin (policy_number gin_trgm_ops);
 
 ---
 
+### 5. PostgreSQL Engineering Best Practices (Enforced in Next.js Architecture)
+
+The following PostgreSQL and query engineering standards are **mandatory** in the Next.js + Drizzle migration. Each one maps to a known anti-pattern found in the current TanStack codebase.
+
+#### 5.1 Fetch Only What You Need — Never `SELECT *`
+- **Current problem:** `supabase.from('deals').select('*')` downloads every column (including large `JSON` blobs, `notes`, `document_urls`) to the browser even when only the pipeline card needs `id`, `stage_id`, `gross_premium`, `client_name`.
+- **Rule:** Every Drizzle query explicitly names the columns returned. Use `db.query.deals.findMany({ columns: { id: true, stageId: true, grossPremium: true } })`. Never `findMany()` without a `columns` projection on wide tables.
+- **For counts:** Always `SELECT COUNT(*) FROM deals WHERE ...` via Drizzle's `db.select({ count: count() }).from(deals).where(...)` — never fetch all rows just to call `.length` in JavaScript.
+
+#### 5.2 Join at the Database Layer — Not in JavaScript
+- **Current problem:** Deals are fetched, then client names are looked up separately in a second query (`useEffect` waterfall), or a full clients array is loaded to find one name.
+- **Rule:** Use Drizzle relations (`with: { client: true, insuranceCompany: true, assignedDo: true }`) to perform a single JOIN in PostgreSQL. Never loop over an array of IDs and issue N individual queries.
+- **For aggregate summaries** (e.g., total premium per team, deal counts by stage): Run `GROUP BY` + `SUM`/`COUNT` inside a single SQL aggregation query on the server — never fetch raw rows to the browser and `.reduce()` them in JavaScript.
+
+#### 5.3 Required PostgreSQL Extensions
+Activate in `CREATE EXTENSION IF NOT EXISTS`:
+
+| Extension | Purpose | Status |
+|-----------|---------|--------|
+| `pg_trgm` | GIN trigram search on client names, CNICs, policy numbers (see §8.3D) | Plan §8.3D |
+| `pgcrypto` | `gen_random_uuid()` for UUID primary keys; `crypt()` for sensitive lookups | Add via migration |
+| `pg_cron` | Scheduled DB-side jobs: daily overdue installment aging sweeps, monthly commission recalculation, overnight archive scans — no app-layer cron needed | Add via migration |
+| `pgmq` | Lightweight PostgreSQL message queue for background jobs (commission approval notifications, bulk lead assignment fan-out) without an external broker | Evaluate before Phase 4 |
+
+> [!NOTE]
+> `pg_cron` and `pgmq` are available on Supabase's Pro/Team plans. Verify availability on the production project before scheduling. If unavailable, use Trigger.dev / Inngest (§3.2) instead.
+
+#### 5.4 UTC Storage & PKT Display — Timezone Handling in Triggers
+- **Current risk:** If any trigger or server-side function uses `CURRENT_TIMESTAMP` without an explicit timezone cast or mixes `TIMESTAMPTZ` with `TIMESTAMP` comparisons, date filters break across the PKT/UTC boundary (UTC+5).
+- **Rules enforced in Next.js migration:**
+  1. **All `TIMESTAMP` columns are `TIMESTAMPTZ`** (timestamp with time zone). Postgres stores them in UTC internally.
+  2. **All triggers use `NOW()`** (which returns UTC in Postgres) — never `CURRENT_TIMESTAMP AT TIME ZONE 'PKT'`. *(Verify existing triggers `zz_log_activity`, `deals_autofill`, `trg_payment_apply` follow this — patch any that do not.)*
+  3. **App layer converts to PKT for display only:** `new Intl.DateTimeFormat('en-PK', { timeZone: 'Asia/Karachi' }).format(date)` — stored value never changes.
+  4. **Date arithmetic uses `INTERVAL`:** `NOW() - INTERVAL '30 days'`, `due_date + INTERVAL '7 days'` — never JavaScript `Date` math for deadline calculations.
+  5. **Date range filters pass UTC boundaries:** Server Actions receive PKT date strings, convert to UTC with `dayjs.tz(date, 'Asia/Karachi').utc()`, and pass UTC timestamps to Drizzle — never raw locale strings into SQL.
+
+```sql
+-- ✅ CORRECT: trigger stores UTC
+CREATE OR REPLACE FUNCTION set_updated_at() RETURNS TRIGGER AS $$
+BEGIN
+  NEW.updated_at := NOW(); -- NOW() returns UTC TIMESTAMPTZ
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- ❌ WRONG: local string ambiguity
+-- NEW.updated_at := CURRENT_TIMESTAMP::TEXT;
+```
+
+#### 5.5 Use CHECK Constraints for New Enums (Not PostgreSQL ENUM Types)
+- **Current problem:** `app_role` is a PostgreSQL `ENUM` type with 4 hardcoded values. Adding a 5th role (e.g., `b2b_partner`) requires `ALTER TYPE app_role ADD VALUE 'b2b_partner'` — a DDL statement that cannot be rolled back in a standard transaction and requires a full Drizzle schema resync.
+- **Rule for all new tables:** Use `TEXT NOT NULL` column + `CHECK` constraint:
+```sql
+-- New tables use TEXT + CHECK — not PostgreSQL ENUM
+ALTER TABLE referral_leads ADD COLUMN status TEXT NOT NULL DEFAULT 'unassigned'
+  CHECK (status IN ('unassigned', 'assigned_tl', 'assigned_do', 'converted', 'lost'));
+
+-- Adding a new value later is a simple, transactional migration:
+ALTER TABLE referral_leads DROP CONSTRAINT referral_leads_status_check;
+ALTER TABLE referral_leads ADD CONSTRAINT referral_leads_status_check
+  CHECK (status IN ('unassigned', 'assigned_tl', 'assigned_do', 'converted', 'lost', 'duplicate'));
+```
+- **Existing `app_role` ENUM is preserved as-is** to avoid breaking the 58 existing triggers and RPCs. Only new tables follow this rule.
+
+#### 5.6 Keyset Cursor Pagination — No LIMIT/OFFSET on High-Volume Tables
+*(Already documented in §8.2 above — reference only.)*
+- Never use `LIMIT N OFFSET M` on `deals`, `invoices`, `deal_installments`, or `audit_events`. Use composite `(created_at DESC, id DESC)` keyset cursors as shown in §8.2.
+- `OFFSET` is permitted only on small admin tables (insurance companies, teams, users) where row counts stay below ~500.
+
+#### 5.7 Use Migrations — Never Direct Schema Edits or Archive Columns
+*(Already documented in §8.4 above — reference only.)*
+- Every schema change goes through a versioned SQL migration file in `supabase/migrations/` reviewed before `drizzle-kit generate`.
+- **Do not add `is_archived BOOLEAN DEFAULT false` columns to hide soft-deleted rows.** Instead, add a **partial index** that excludes archived rows from active queries (see §8.3B), or create a named view for the filtered active set.
+
+#### 5.8 Filtered Views for Soft-Deleted / Archived Data
+When a table accumulates soft-deleted rows that must be excluded from all active queries and analytics:
+```sql
+-- Create a view that only surfaces non-deleted, active deals (see Section 12)
+CREATE VIEW active_deals AS
+  SELECT * FROM deals
+  WHERE deleted_at IS NULL
+    AND stage_id != (
+      SELECT id FROM deal_stages WHERE slug = 'lost' LIMIT 1
+    );
+
+-- Secure the view with RLS (the view inherits RLS from the underlying table
+-- when SECURITY INVOKER; use SECURITY DEFINER only for pre-aggregated read-only views)
+ALTER VIEW active_deals SET (security_invoker = true);
+```
+- Application code and analytics queries read `active_deals` (or explicitly filter `deleted_at IS NULL`) by default; raw `deals` is queried only in the Admin Trash/Restore screen or audit logs.
+
+#### 5.9 Authorization Rules Written in the Database (Defense-in-Depth)
+- **Core principle:** Authorization must exist at **two layers simultaneously** — the application layer (Clerk session + Server Action guards as in §2.1) and the database layer (PostgreSQL RLS + functions).
+- **Isolate authorization logic:** Write `role_allows(role TEXT, perm_key TEXT)` and `can_see_deal(deal_id UUID, actor_id UUID)` as PostgreSQL functions. These are callable from both Server Actions and Supabase PostgREST — so a future API client cannot bypass app-layer checks.
+- **RLS as defense-in-depth — never as the sole `WHERE` clause:** *(Already noted in §2.3.)* RLS policies are a safety net that catches accidental bypasses; they are not a substitute for explicit `WHERE team_id = $teamId` clauses in Drizzle queries. Relying solely on RLS causes invisible performance problems (the planner cannot optimize an implicit policy filter as well as an explicit column predicate).
+
+```sql
+-- Example: DB-layer authorization function
+CREATE OR REPLACE FUNCTION can_edit_deal(p_deal_id UUID, p_actor_id UUID)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM deals d
+    JOIN profiles p ON p.id = p_actor_id
+    WHERE d.id = p_deal_id
+      AND (
+        p.role IN ('admin', 'management')
+        OR d.assigned_do_id = p_actor_id
+        OR d.team_lead_id = p_actor_id
+      )
+  );
+$$;
+```
+
+#### 5.10 Backup Strategy (Supabase PITR + Automated Weekly Cloudflare R2 Backups)
+- **Supabase Point-in-Time Recovery (PITR):** Enable PITR on the production Supabase project (available on Pro/Team plan) for second-level recovery within the retention window (7–30 days).
+- **Automated Weekly `pg_dump` to Cloudflare R2:** Every Sunday at `02:00 UTC` (`07:00 PKT`), an automated job (GitHub Actions scheduled workflow / worker — see **Section 11.4**) runs `pg_dump --format=custom` against the direct PostgreSQL connection (Port `5432`) and uploads the compressed dump + SHA-256 checksum to the private `insurekar-db-backups` Cloudflare R2 bucket.
+- **Pre-Migration Snapshots:** Before every significant schema migration (new table, column change, index), take a named manual snapshot from Supabase Dashboard → Database → Backups.
+- **Never drop a column without a retention period:** Add `_deprecated_` prefix to the column, run for 2 weeks in production, then drop in a follow-up migration. This ensures backups from the transition period are still restorable.
+
+---
+
 ## 9. Phased Execution Roadmap
 
 ### Phase Breakdown
@@ -1283,10 +1404,15 @@ USING gin (policy_number gin_trgm_ops);
   - Tier 2: Team Lead interface to review assigned pool and delegate leads to subordinate DOs.
   - DO 1-Click Conversion: Action to convert assigned lead directly into Client + Deal.
 * Port Invoices, Accounts Receivable, FIFO payment allocation, Travel Postings, and Commission Approvals.
+* **Cloudflare R2 Media & Backup Integration (Section 11)**:
+  - Wire presigned `PUT`/`GET` R2 endpoints for documents, images, and videos (`insurekar-media`).
+  - Run `scripts/migrate-storage-to-r2.ts` to backfill existing Supabase Storage objects into R2 with dual-read fallback.
+  - Enable `.github/workflows/weekly-db-backup.yml` to push weekly `pg_dump` archives to `insurekar-db-backups`.
 
 #### Phase 5: Verification & Zero-Variance Cutover Gate (Dec 20 – Dec 23)
 * **Financial Parity Gate**: Run automated verification asserting `0.00` variance across 100% of historical deal balances, installment statuses, and tagged figures.
 * **RBAC Penetration Testing**: Verify that Management cannot delete master data, Team Leads cannot access outside teams, and DOs cannot read other agents' deals.
+* **R2 Backup & Media Gate**: Run one manual `pg_dump` → R2 upload + `pg_restore` test on staging, and verify presigned document/image/video uploads & permission-gated downloads.
 * **Performance Benchmark**: Verify sub-100ms response times on paginated deals and instantaneous Excel streaming.
 * Production cutover and DNS switch.
 
@@ -1321,3 +1447,428 @@ gantt
     Zero-Variance Parity Run & RBAC Security Audit:2026-12-20, 2d
     Production Deployment & Cutover              :2026-12-22, 1d
 ```
+
+
+---
+
+## 10. UI/UX Standards & Design System (Data-Heavy Tables & Forms)
+
+The current production UI (`crm.insurekar.pk`) has several visual patterns that increase cognitive load for agents managing 100+ deals per day. The following standards are **mandatory** in the Next.js migration and must be enforced via shared component primitives in `src/components/ui/` — not scattered per-page overrides.
+
+> [!IMPORTANT]
+> These standards apply to every table, form, and navigation element in the BMS. The goal is **clarity for field agents** who scan hundreds of rows daily, not aesthetic preference.
+
+### 10.1 Navigation Tabs — Underline Style (No Grey Blocks)
+- **Current issue:** Heavy grey background blocks on tab bars (e.g., Deal tabs: Overview / Installments / Documents / Notes) add visual noise and compete with the page content for attention.
+- **Standard:** Use `<TabsList>` with `variant="underline"` — a clean bottom border on the active tab only, transparent background, and a subtle badge counter (`<TabsTrigger badge={3}>`) for unread items. No filled background blocks.
+
+```tsx
+// src/components/ui/tabs.tsx — extend with underline variant
+<Tabs defaultValue="installments">
+  <TabsList variant="underline">
+    <TabsTrigger value="overview">Overview</TabsTrigger>
+    <TabsTrigger value="installments" badge={pendingCount}>
+      Installments
+    </TabsTrigger>
+    <TabsTrigger value="documents">Documents</TabsTrigger>
+  </TabsList>
+</Tabs>
+```
+
+### 10.2 Table Header — Soft Background Highlight
+- **Standard:** Apply `bg-muted/50` (or equivalent `bg-slate-50 dark:bg-slate-800/50`) to `<TableHeader>` rows so column titles stand out immediately from data rows without heavy borders. Use `text-xs font-semibold uppercase tracking-wide text-muted-foreground` for header text.
+
+```tsx
+<TableHeader className="bg-muted/50">
+  <TableRow>
+    <TableHead className="text-xs font-semibold uppercase tracking-wide">Client</TableHead>
+    <TableHead className="text-xs font-semibold uppercase tracking-wide text-right">Premium</TableHead>
+  </TableRow>
+</TableHeader>
+```
+
+### 10.3 Sort Icon Accent Color — Primary Blue
+- **Standard:** Sortable column headers show a `ChevronUp` / `ChevronDown` icon in `text-primary` (not muted grey) so users instantly recognize interactive columns. Unsorted columns show a neutral double-arrow (`ChevronsUpDown`) in `text-muted-foreground/40`.
+
+### 10.4 Row Dividers — Light Grey Only
+- **Standard:** Use `divide-y divide-border/50` (very light grey, ~10–15% opacity) for horizontal row separators. Remove heavy solid borders. The row's own hover state (`hover:bg-muted/30`) provides sufficient visual separation.
+
+### 10.5 Row Height — Generous Vertical Padding
+- **Standard:** All `<TableRow>` cells use `py-3 px-4` (12px top/bottom, 16px left/right). Never `py-1` or `p-2` for data-heavy BMS tables — cramped rows increase read errors.
+- For small reference tables (insurance companies, teams list): `py-2 px-3` is acceptable.
+
+### 10.6 Action Buttons — Icon-Only with Tooltip
+- **Current issue:** Repeated "View / Edit / Delete" text links in every row consume 60–80px of horizontal space and create textual noise across 50-row tables.
+- **Standard:** Replace with icon-only `<Button variant="ghost" size="icon">` with accessible `<Tooltip>`:
+
+```tsx
+<div className="flex items-center gap-1">
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <Button variant="ghost" size="icon" onClick={() => router.push(`/deals/${deal.id}`)}>
+        <Eye className="h-4 w-4" />
+        <span className="sr-only">View deal</span>
+      </Button>
+    </TooltipTrigger>
+    <TooltipContent>View Deal</TooltipContent>
+  </Tooltip>
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <Button variant="ghost" size="icon" onClick={() => openEditDialog(deal.id)}>
+        <Pencil className="h-4 w-4" />
+        <span className="sr-only">Edit deal</span>
+      </Button>
+    </TooltipTrigger>
+    <TooltipContent>Edit</TooltipContent>
+  </Tooltip>
+</div>
+```
+
+### 10.7 Numeric & Currency Columns — Right-Aligned
+- **Standard:** Every column containing a currency amount, percentage, count, or numeric ID must have `text-right` on both the `<TableHead>` and all `<TableCell>` values in that column. This aligns decimal points and allows instant visual comparison of values across rows.
+- Use a shared `<MoneyCell amount={deal.grossPremium} />` component that formats via `Intl.NumberFormat('en-PK', { style: 'currency', currency: 'PKR' })` and applies `text-right tabular-nums font-mono text-sm`.
+
+### 10.8 Status Values — Pill / Chip Badges
+- **Current issue:** Status values (`Paid`, `Unpaid`, `Pending`, `Won`, `Lost`, `Active`) are rendered as plain text, making them hard to scan across 50 rows.
+- **Standard:** Every status value uses a `<Badge>` with a semantic color variant:
+
+```tsx
+// src/components/ui/status-badge.tsx
+const STATUS_VARIANTS: Record<string, { variant: BadgeVariant; label: string }> = {
+  paid:         { variant: "success",   label: "Paid" },
+  unpaid:       { variant: "destructive", label: "Unpaid" },
+  pending:      { variant: "warning",   label: "Pending" },
+  partial:      { variant: "warning",   label: "Partial" },
+  overdue:      { variant: "destructive", label: "Overdue" },
+  won:          { variant: "success",   label: "Won" },
+  lost:         { variant: "secondary", label: "Lost" },
+  active:       { variant: "default",   label: "Active" },
+  unassigned:   { variant: "outline",   label: "Unassigned" },
+  converted:    { variant: "success",   label: "Converted" },
+};
+
+export function StatusBadge({ status }: { status: string }) {
+  const config = STATUS_VARIANTS[status.toLowerCase()] ?? { variant: "outline", label: status };
+  return <Badge variant={config.variant}>{config.label}</Badge>;
+}
+```
+
+### 10.9 Date Formatting — Abbreviated Month (Locale-Safe)
+- **Current issue:** Dates formatted as `10/5/2022` are ambiguous — a Pakistani field agent reads this as 10 May, while ISO standard is 5 October. Regional confusion causes incorrect installment date entries.
+- **Standard:** All dates displayed in the UI use the `05 Oct 2026` format:
+
+```tsx
+// src/lib/format.ts
+export function formatDate(date: Date | string | null): string {
+  if (!date) return "—";
+  return new Intl.DateTimeFormat("en-PK", {
+    day: "2-digit",
+    month: "short",   // "Oct" — 3-letter abbreviation, unambiguous
+    year: "numeric",
+    timeZone: "Asia/Karachi",
+  }).format(new Date(date));
+}
+
+// Usage: formatDate(deal.createdAt) → "05 Oct 2026"
+```
+- **Never** display raw ISO strings (`2026-10-05T...`) or ambiguous numeric formats (`10/05/2026`) in the UI.
+
+### 10.10 Primary Identifier Column — Bold Font Weight
+- **Standard:** The first meaningful text column in a table (client name, deal policy number, company name, user full name) uses `font-semibold text-foreground` to establish a clear visual hierarchy. Supporting columns (email, phone, team) use the default `text-muted-foreground` weight.
+
+```tsx
+<TableCell className="font-semibold text-foreground">{deal.clientName}</TableCell>
+<TableCell className="text-muted-foreground text-sm">{deal.policyNumber}</TableCell>
+```
+
+### 10.11 Search Input — Wide, Icon-Prefixed, Descriptive Placeholder
+- **Current issue:** Search inputs are small, plain `<input>` elements with no icon and vague placeholders like "Search..." — users cannot immediately spot them or know what fields are searched.
+- **Standard:**
+
+```tsx
+// src/components/ui/search-input.tsx
+<div className="relative max-w-sm w-full">
+  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+  <Input
+    className="pl-9 rounded-lg border-border/60 focus:border-primary"
+    placeholder="Search by client name, CNIC, or policy no."
+    value={search}
+    onChange={(e) => setSearch(e.target.value)}
+  />
+</div>
+```
+- Minimum width: `280px` / `max-w-sm`. Rounded corners (`rounded-lg`). Left-side magnifying glass icon always visible. Placeholder describes the searchable fields.
+
+### 10.12 Selected Row Highlight — Full-Row Background Tint
+- **Current issue:** Checked rows in bulk-action tables only change the checkbox state — no visual feedback across the row, making it impossible to verify which rows are selected at a glance.
+- **Standard:** Apply `data-[state=selected]:bg-primary/8` to `<TableRow>` so the entire row gets a subtle primary-colored tint when its checkbox is checked:
+
+```tsx
+<TableRow
+  data-state={selectedIds.has(row.id) ? "selected" : undefined}
+  className="data-[state=selected]:bg-primary/8 cursor-pointer"
+  onClick={() => toggleSelection(row.id)}
+>
+```
+
+### 10.13 Bulk Action Bar — Distinct Pill Buttons
+- **Current issue:** Bulk action controls (when rows are checked) appear as plain text links or inline text — they look like data, not actionable controls.
+- **Standard:** Show a floating sticky action bar at the bottom of the table when `selectedIds.size > 0`:
+
+```tsx
+{selectedIds.size > 0 && (
+  <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3
+                  bg-background border border-border rounded-full px-4 py-2 shadow-lg">
+    <span className="text-sm font-medium text-muted-foreground">
+      {selectedIds.size} selected
+    </span>
+    <Button variant="outline" size="sm" className="rounded-full gap-1.5" onClick={handleBulkAssign}>
+      <UserPlus className="h-3.5 w-3.5" /> Assign
+    </Button>
+    <Button variant="destructive" size="sm" className="rounded-full gap-1.5" onClick={handleBulkDelete}>
+      <Trash2 className="h-3.5 w-3.5" /> Delete
+    </Button>
+    <Button variant="ghost" size="icon" className="rounded-full h-7 w-7" onClick={() => setSelectedIds(new Set())}>
+      <X className="h-3.5 w-3.5" />
+    </Button>
+  </div>
+)}
+```
+
+### 10.14 All Dropdowns — Searchable `<UserCombobox />` Pattern
+*(Already documented in §4.8.)*
+Every dropdown that lists users, teams, insurance companies, or lead sources must use the searchable `<Combobox>` pattern — not a plain `<Select>`. This applies to:
+- User assignment dropdowns (DO assignment, Team Lead assignment, referral partner filter)
+- Team filter dropdowns on the Permission Matrix page
+- Insurance company & type selectors on Deal creation forms
+- Lead source & deal stage selectors
+
+---
+
+
+## 11. Cloudflare R2 Object Storage & Automated Weekly DB Backups
+
+To eliminate egress fees, bypass Vercel's 4.5 MB serverless payload limit for large PDFs/images/videos, and maintain off-site disaster recovery, all **media files (documents, images, videos)** and **automated weekly database backups** will live in **Cloudflare R2** (S3-compatible object storage).
+
+### 11.1 Bucket Isolation & Key Architecture
+
+Use **two separate private R2 buckets** with distinct API tokens (least-privilege isolation):
+
+| Bucket Name | Purpose | Access Policy | Token Scope |
+| :--- | :--- | :--- | :--- |
+| `insurekar-media` | Deal documents, CNIC/vehicle images, inspection videos, underwriting docs, refund attachments, issued PDFs (§3.3) | **100% Private** (presigned URLs only) | App Read/Write (`Object Read & Write`) |
+| `insurekar-db-backups` | Automated weekly `pg_dump` archives + SHA-256 checksums | **100% Private** (admin CLI/restore only) | Backup-only token (`Write` for CI, `Read` only for Admin restore) |
+
+#### Deterministic Key Prefix Convention (`insurekar-media`)
+```text
+deals/{deal_id}/documents/{uuid}-{sanitized_filename}
+deals/{deal_id}/media/images/{uuid}-{sanitized_filename}
+deals/{deal_id}/media/videos/{uuid}-{sanitized_filename}
+underwriting/{request_id}/{uuid}-{sanitized_filename}
+refunds/{refund_id}/{uuid}-{sanitized_filename}         # Strictly gated by can_see_refund()
+tickets/{ticket_id}/{uuid}-{sanitized_filename}
+invoices/{invoice_id}/v{version}-{sha256_8}.pdf         # Immutable legal PDFs (§3.3)
+```
+
+> [!IMPORTANT]
+> **Refund Attachment Isolation:** Per `AGENTS.md` rules, refund attachments must remain strictly permission-gated. Never serve refund files from a shared public prefix; every download URL is minted only after verifying `can_see_refund(refund_id, actor_id)` on the server.
+
+---
+
+### 11.2 Direct-to-R2 Presigned Upload & Download Flow (Docs, Images, Videos)
+
+**Never proxy binary uploads or video streams through Next.js API routes or Server Actions** (Vercel serverless functions cap request bodies at 4.5 MB and will timeout on video uploads). Use **Presigned S3 URLs** via `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`:
+
+```mermaid
+sequenceDiagram
+    participant Browser as Client Browser
+    participant Next as Next.js Server Action
+    participant R2 as Cloudflare R2 (insurekar-media)
+    participant DB as PostgreSQL (Drizzle)
+
+    Browser->>Next: 1. Request upload URL (entityType, entityId, filename, mimeType, sizeBytes)
+    Next->>Next: 2. Verify Clerk session + DB edit permission + MIME/size allowlist
+    Next-->>Browser: 3. Return Presigned PUT URL (5 min TTL) + reserved r2_key
+    Browser->>R2: 4. Direct PUT file/image/video to R2 (0 MB hits Next.js server)
+    R2-->>Browser: 200 OK (ETag)
+    Browser->>Next: 5. Confirm upload (r2_key, sizeBytes, sha256)
+    Next->>DB: 6. INSERT metadata row (deal_documents / refund_documents / etc.)
+```
+
+#### File Validation & Limits (Enforced Before Minting Presigned URL)
+* **Documents:** `.pdf`, `.docx`, `.xlsx`, `.csv` — max `25 MB`
+* **Images:** `.jpg`, `.jpeg`, `.png`, `.webp` — max `15 MB`
+* **Videos** (vehicle/claim inspections): `.mp4`, `.mov`, `.webm` — max `250 MB` (use multipart presigned upload for files `> 50 MB`)
+* **Viewing / Downloading:** Server checks read permission (`isVisibleRow` / `can_see_refund`), then mints a short-lived **Presigned `GET` URL** (`60–300s` TTL) with `ResponseContentDisposition` (`inline` for previews, `attachment` for downloads).
+
+---
+
+### 11.3 Database Metadata & 30-Day Delayed R2 Purge
+* Store `storage_provider` (`'r2' | 'supabase'`), `r2_bucket`, `r2_key`, `mime_type`, `size_bytes`, `sha256`, `deleted_at`, and `deleted_by` on `deal_documents`, `underwriting_documents`, `refund_documents`, `documents`, and `ticket_attachments`.
+* **Delayed Purge (No Premature R2 Deletion):** When a user deletes a document, image, or video, set `deleted_at = NOW()` in PostgreSQL **without deleting the object from Cloudflare R2 immediately**. If an Admin restores the record within 30 days (Section 12), the file is instantly accessible again. Only after the 30-day retention window expires (or on explicit Admin permanent purge) does the scheduled cleanup job issue `DeleteObjectCommand` to R2.
+
+---
+
+### 11.4 Automated Weekly PostgreSQL Backup to Cloudflare R2
+
+Because Vercel serverless functions do not ship the `pg_dump` binary and have execution time limits, run the weekly backup via a **scheduled GitHub Actions workflow** (`.github/workflows/weekly-db-backup.yml`) or a dedicated **Trigger.dev / Docker worker**:
+
+```yaml
+# .github/workflows/weekly-db-backup.yml
+name: Weekly PostgreSQL Backup to Cloudflare R2
+on:
+  schedule:
+    - cron: "0 2 * * 0" # Every Sunday at 02:00 UTC (07:00 PKT)
+  workflow_dispatch:    # Allow manual trigger before risky migrations
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install PostgreSQL 16 client & AWS CLI
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client-16 awscli
+
+      - name: Run pg_dump (Direct Connection Port 5432) & Checksum
+        env:
+          DATABASE_DIRECT_URL: ${{ secrets.DATABASE_DIRECT_URL }}
+        run: |
+          DATE=$(date -u +%Y-%m-%d)
+          YEAR=$(date -u +%Y)
+          MONTH=$(date -u +%m)
+          FILE="insurekar-prod-${DATE}.dump"
+          pg_dump "$DATABASE_DIRECT_URL" --format=custom --compress=9 --no-owner --no-privileges -f "$FILE"
+          sha256sum "$FILE" > "${FILE}.sha256"
+          echo "BACKUP_FILE=$FILE" >> $GITHUB_ENV
+          echo "BACKUP_PREFIX=weekly/${YEAR}/${MONTH}" >> $GITHUB_ENV
+
+      - name: Upload to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BACKUP_BUCKET: ${{ secrets.R2_BACKUP_BUCKET }}
+        run: |
+          aws s3 cp "$BACKUP_FILE" "s3://${R2_BACKUP_BUCKET}/${BACKUP_PREFIX}/${BACKUP_FILE}" --endpoint-url "$R2_ENDPOINT"
+          aws s3 cp "${BACKUP_FILE}.sha256" "s3://${R2_BACKUP_BUCKET}/${BACKUP_PREFIX}/${BACKUP_FILE}.sha256" --endpoint-url "$R2_ENDPOINT"
+```
+
+#### Backup Governance & Retention
+1. **Direct Port `5432` Only:** `pg_dump` must use `DATABASE_DIRECT_URL` (Port `5432`), never the PgBouncer transaction pooler (`6543`).
+2. **R2 Lifecycle Rule:** Configure Cloudflare R2 bucket lifecycle on `insurekar-db-backups/weekly/` to retain backups for **180 days** (26 weeks) automatically.
+3. **Failure Alerting:** Send an Admin notification / email on any workflow failure (`if: failure()`).
+4. **Quarterly Restore Drill:** Test `pg_restore --clean --if-exists` against a scratch staging database to verify backup integrity.
+
+---
+
+### 11.5 Migrating Existing Files from Supabase Storage to R2
+* Run a one-time backfill script (`scripts/migrate-storage-to-r2.ts`) during Phase 4:
+  1. List all objects in Supabase Storage (`crm-documents` and the private refund bucket).
+  2. Stream each object directly into `insurekar-media` on Cloudflare R2 and verify `sha256`.
+  3. Update the corresponding `deal_documents`, `underwriting_documents`, and `refund_documents` rows with `storage_provider = 'r2'` and `r2_key`.
+  4. Keep dual-read fallback (`storage_provider === 'supabase' ? supabaseSignedUrl() : r2PresignedGetUrl()`) until 100% of rows are verified.
+
+### 11.6 Required Server-Only Environment Variables
+```env
+R2_ACCOUNT_ID=...
+R2_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+R2_MEDIA_BUCKET=insurekar-media
+R2_ACCESS_KEY_ID=...
+R2_SECRET_ACCESS_KEY=...
+
+# Separate backup-scoped credentials (used in GitHub Actions / CI secrets only)
+R2_BACKUP_BUCKET=insurekar-db-backups
+R2_BACKUP_ACCESS_KEY_ID=...
+R2_BACKUP_SECRET_ACCESS_KEY=...
+```
+
+
+---
+
+## 12. Soft Delete, Instant Analytics Exclusion & 30-Day Trash Recovery
+
+In the legacy system, deleting a deal, client, invoice, or document executes a hard SQL `DELETE`, making accidental deletions unrecoverable without restoring a database backup. In the Next.js architecture, **user-facing deletes are Soft Deletes** that:
+1. **Instantly subtract** the deleted record from all dashboards, analytics, KPIs, and financial totals (`Won Business`, `Tagged Premium`, `Receivables`, `Pipeline Funnel`).
+2. **Allow 1-click restoration** by Admin/Management from a **Trash / Deleted Items** screen within 30 days — instantly returning the exact values back to live analytics.
+
+### 12.1 Schema Pattern (`deleted_at` + `deleted_by` + Cascade Token)
+
+Add soft-delete tracking columns to all core business & media tables (`deals`, `clients`, `invoices`, `deal_installments`, `deal_documents`, `referral_leads`, `tasks`, `refund_documents`, `underwriting_documents`, `insurance_companies`):
+
+```sql
+ALTER TABLE deals
+  ADD COLUMN deleted_at TIMESTAMPTZ NULL,
+  ADD COLUMN deleted_by UUID NULL REFERENCES profiles(id),
+  ADD COLUMN delete_reason TEXT NULL;
+
+-- Child tables also carry delete_batch_id so parent restore only restores
+-- children that were deleted WITH that parent (never older manual deletes)
+ALTER TABLE deal_installments
+  ADD COLUMN deleted_at TIMESTAMPTZ NULL,
+  ADD COLUMN deleted_by UUID NULL REFERENCES profiles(id),
+  ADD COLUMN delete_batch_id UUID NULL;
+
+-- Partial index keeps active queries fast (ignores soft-deleted rows completely)
+CREATE INDEX idx_deals_active_team ON deals (team_id, created_at DESC)
+WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_deals_trash ON deals (deleted_at DESC)
+WHERE deleted_at IS NOT NULL;
+```
+
+### 12.2 Instant Analytics & Financial Exclusion Guarantee
+
+Every analytics query, Dashboard card, Drizzle DAL helper, and PostgreSQL reporting view **must enforce `deleted_at IS NULL`**:
+
+* **Centralized DAL Guard:** In `src/db/queries/`, wrap all standard read helpers with `isNull(table.deletedAt)` so no screen or API route can accidentally include soft-deleted records.
+* **Instant Subtraction:** As soon as `deleted_at = NOW()` commits inside a transaction and `revalidatePath('/dashboard')` / `revalidatePath('/analytics')` runs:
+  * **Won Business, Tagged Premium, Gross Premium, Commissions, and Receivables** immediately drop by the deleted record's amount.
+  * **Pipeline Funnel & Deal Counts** immediately decrement.
+* **Instant Restoration:** When an Admin clicks **Restore** in `/admin/trash`, setting `deleted_at = NULL` immediately brings the record and its `delete_batch_id` children back into every dashboard and financial rollup with **zero manual recalculation**.
+
+```typescript
+// src/actions/soft-delete.ts (Simplified pattern)
+export async function softDeleteDeal(dealId: string, reason?: string) {
+  const session = await assertCanDeleteDeal(dealId);
+  const batchId = crypto.randomUUID();
+  const now = new Date();
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(deals)
+      .set({ deletedAt: now, deletedBy: session.profileId, deleteReason: reason ?? null })
+      .where(and(eq(deals.id, dealId), isNull(deals.deletedAt)));
+
+    // Cascade soft-delete only to currently active children using shared batchId
+    await tx
+      .update(dealInstallments)
+      .set({ deletedAt: now, deletedBy: session.profileId, deleteBatchId: batchId })
+      .where(and(eq(dealInstallments.dealId, dealId), isNull(dealInstallments.deletedAt)));
+
+    await tx
+      .update(dealDocuments)
+      .set({ deletedAt: now, deletedBy: session.profileId, deleteBatchId: batchId })
+      .where(and(eq(dealDocuments.dealId, dealId), isNull(dealDocuments.deletedAt)));
+
+    await writeAuditEvent(tx, {
+      actorId: session.profileId,
+      entityType: "deal",
+      entityId: dealId,
+      action: "soft_delete",
+      reason,
+      metadata: { batchId },
+    });
+  });
+
+  revalidatePath("/dashboard");
+  revalidatePath("/analytics");
+  revalidatePath("/deals");
+}
+```
+
+### 12.3 Admin Trash Bin (`/admin/trash`) & 30-Day Auto-Purge
+* **Visibility:** Only **Admin** (and optionally **Management** for read-only audit) can open `/admin/trash`. DOs and Team Leads cannot see or restore deleted items directly (preventing silent tampering).
+* **Restore Action:** Restores the parent row (`deleted_at = NULL`) and only child rows matching `delete_batch_id` — preventing accidental resurrection of documents or installments that were intentionally deleted earlier.
+* **30-Day Retention & R2 Cleanup:** A weekly/nightly `pg_cron` or Trigger.dev job finds rows where `deleted_at < NOW() - INTERVAL '30 days'`:
+  1. Deletes any linked media objects (`deal_documents`, `refund_documents`, etc.) from Cloudflare R2 (`insurekar-media`).
+  2. Permanently purges the expired rows from PostgreSQL (while keeping the immutable `audit_events` row for compliance).
