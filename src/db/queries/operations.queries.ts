@@ -16,24 +16,23 @@ import {
 import type { ServerVisibilityScope } from "@/lib/rbac";
 
 export async function getOperationsOverviewCounts() {
-  const [uwCount, refundCount, dispatchCount, expenseAgg, payrollAgg] =
-    await Promise.all([
-      db.select({ total: count() }).from(underwritingRequests),
-      db.select({ total: count() }).from(refunds),
-      db.select({ total: count() }).from(dispatchRecords),
-      db
-        .select({
-          total: count(),
-          amount: sql<string>`COALESCE(SUM(${expenses.amount}), 0)::text`,
-        })
-        .from(expenses),
-      db
-        .select({
-          total: count(),
-          net: sql<string>`COALESCE(SUM(${payrollRuns.netSalary}), 0)::text`,
-        })
-        .from(payrollRuns),
-    ]);
+  const [uwCount, refundCount, dispatchCount, expenseAgg, payrollAgg] = await Promise.all([
+    db.select({ total: count() }).from(underwritingRequests),
+    db.select({ total: count() }).from(refunds),
+    db.select({ total: count() }).from(dispatchRecords),
+    db
+      .select({
+        total: count(),
+        amount: sql<string>`COALESCE(SUM(${expenses.amount}), 0)::text`,
+      })
+      .from(expenses),
+    db
+      .select({
+        total: count(),
+        net: sql<string>`COALESCE(SUM(${payrollRuns.netSalary}), 0)::text`,
+      })
+      .from(payrollRuns),
+  ]);
 
   return {
     underwritingCount: Number(uwCount[0]?.total ?? 0),
@@ -109,9 +108,7 @@ export async function getExpensesList() {
 }
 
 export async function getReimbursementsList(scope: ServerVisibilityScope) {
-  const where = scope.all
-    ? undefined
-    : eq(reimbursements.employeeId, scope.profileId);
+  const where = scope.all ? undefined : eq(reimbursements.employeeId, scope.profileId);
 
   return db
     .select({
@@ -147,9 +144,7 @@ export async function getDispatchList() {
 }
 
 export async function getRefundsList(scope: ServerVisibilityScope) {
-  const where = scope.all
-    ? undefined
-    : eq(refunds.doUserId, scope.profileId);
+  const where = scope.all ? undefined : eq(refunds.doUserId, scope.profileId);
 
   return db
     .select({

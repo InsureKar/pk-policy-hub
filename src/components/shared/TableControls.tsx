@@ -103,11 +103,7 @@ export interface BulkActionBarProps {
 /**
  * Floating pill-style bulk action bar shown when table rows are checked.
  */
-export function BulkActionBar({
-  selectedCount,
-  onClear,
-  children,
-}: BulkActionBarProps) {
+export function BulkActionBar({ selectedCount, onClear, children }: BulkActionBarProps) {
   if (selectedCount <= 0) return null;
 
   return (

@@ -20,10 +20,7 @@ export async function getInsurerVolumeAnalytics(scope: ServerVisibilityScope) {
       grossSum: sql<string>`COALESCE(SUM(${deals.grossPremium}), 0)::text`,
     })
     .from(deals)
-    .innerJoin(
-      insuranceCompanies,
-      eq(deals.insuranceCompanyId, insuranceCompanies.id),
-    )
+    .innerJoin(insuranceCompanies, eq(deals.insuranceCompanyId, insuranceCompanies.id))
     .where(scopeWhere)
     .groupBy(insuranceCompanies.id, insuranceCompanies.name)
     .orderBy(desc(sql`COALESCE(SUM(${deals.grossPremium}), 0)`));

@@ -14,9 +14,7 @@ const UpsertPermissionSchema = z.object({
   level: z.enum(["none", "view", "add", "edit", "full"]),
 });
 
-export async function upsertUserPermissionAction(
-  input: z.infer<typeof UpsertPermissionSchema>,
-) {
+export async function upsertUserPermissionAction(input: z.infer<typeof UpsertPermissionSchema>) {
   return safeActionHandler(async () => {
     const session = await assertManagementOrAdmin();
     const parsed = UpsertPermissionSchema.parse(input);

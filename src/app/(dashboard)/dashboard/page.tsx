@@ -1,4 +1,4 @@
-import { desc, eq, inArray, or } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import {
   appSettings,
@@ -7,6 +7,7 @@ import {
   deals,
   profiles,
 } from "@/db/schema";
+import { buildDealScopeWhere } from "@/db/queries/deals.queries";
 import { getServerVisibilityScope } from "@/lib/rbac";
 import {
   DashboardClient,
@@ -17,21 +18,7 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   const scope = await getServerVisibilityScope();
-
-  const whereClause = scope.all
-    ? undefined
-    : scope.role === "team_lead"
-      ? scope.ledTeamIds.length > 0
-        ? or(
-            inArray(deals.teamId, scope.ledTeamIds),
-            eq(deals.teamLeadId, scope.profileId),
-            eq(deals.assignedDoId, scope.profileId),
-          )
-        : or(
-            eq(deals.teamLeadId, scope.profileId),
-            eq(deals.assignedDoId, scope.profileId),
-          )
-      : eq(deals.assignedDoId, scope.profileId);
+  const whereClause = buildDealScopeWhere(scope);
 
   const [dealRows, stages, settingRow, staffRows] = await Promise.all([
     db

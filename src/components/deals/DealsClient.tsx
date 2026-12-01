@@ -13,17 +13,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { fmtDate, fmtPKR } from "@/lib/format";
-import {
-  SearchableSelect,
-  type SearchableOption,
-} from "@/components/shared/SearchableSelect";
+import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import {
   BulkActionBar,
@@ -112,19 +104,13 @@ export function DealsClient({
         return (Number(a.grossPremium) - Number(b.grossPremium)) * factor;
       }
       if (sortKey === "taggedPremium") {
-        return (
-          (Number(a.taggedPremium ?? 0) - Number(b.taggedPremium ?? 0)) * factor
-        );
+        return (Number(a.taggedPremium ?? 0) - Number(b.taggedPremium ?? 0)) * factor;
       }
-      return (
-        (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) *
-        factor
-      );
+      return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * factor;
     });
   }, [deals, search, clientId, companyId, stageId, doId, sortKey, sortDir]);
 
-  const allVisibleSelected =
-    filtered.length > 0 && filtered.every((d) => selectedIds.has(d.id));
+  const allVisibleSelected = filtered.length > 0 && filtered.every((d) => selectedIds.has(d.id));
 
   const toggleAllVisible = () => {
     if (allVisibleSelected) {
@@ -211,10 +197,7 @@ export function DealsClient({
               searchPlaceholder="Search client..."
             />
             <SearchableSelect
-              options={[
-                { value: "all", label: "All Insurers" },
-                ...companyOptions,
-              ]}
+              options={[{ value: "all", label: "All Insurers" }, ...companyOptions]}
               value={companyId}
               onValueChange={setCompanyId}
               placeholder="Filter by Insurer"
@@ -286,10 +269,7 @@ export function DealsClient({
                 {filtered.map((d) => {
                   const isSelected = selectedIds.has(d.id);
                   return (
-                    <TableRow
-                      key={d.id}
-                      data-state={isSelected ? "selected" : undefined}
-                    >
+                    <TableRow key={d.id} data-state={isSelected ? "selected" : undefined}>
                       <TableCell>
                         <Checkbox
                           checked={isSelected}
@@ -298,25 +278,18 @@ export function DealsClient({
                         />
                       </TableCell>
                       <TableCell className="font-semibold">
-                        <Link
-                          href={`/deals/${d.id}`}
-                          className="text-primary hover:underline"
-                        >
+                        <Link href={`/deals/${d.id}`} className="text-primary hover:underline">
                           {d.dealNumber}
                         </Link>
                       </TableCell>
                       <TableCell className="font-semibold text-foreground">
                         {d.clientName}
                       </TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {d.companyName}
-                      </TableCell>
+                      <TableCell className="text-muted-foreground">{d.companyName}</TableCell>
                       <TableCell>
                         <StatusBadge status={d.stageName} />
                       </TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {d.doName}
-                      </TableCell>
+                      <TableCell className="text-muted-foreground">{d.doName}</TableCell>
                       <TableCell className="text-right font-medium tabular-nums">
                         {fmtPKR(Number(d.grossPremium))}
                       </TableCell>
@@ -329,17 +302,10 @@ export function DealsClient({
                       <TableCell className="text-right">
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <Button
-                              asChild
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                            >
+                            <Button asChild variant="ghost" size="icon" className="h-8 w-8">
                               <Link href={`/deals/${d.id}`}>
                                 <Eye className="h-4 w-4" />
-                                <span className="sr-only">
-                                  View deal {d.dealNumber}
-                                </span>
+                                <span className="sr-only">View deal {d.dealNumber}</span>
                               </Link>
                             </Button>
                           </TooltipTrigger>
@@ -351,10 +317,7 @@ export function DealsClient({
                 })}
                 {filtered.length === 0 && (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell
-                      colSpan={10}
-                      className="text-center py-12 text-muted-foreground"
-                    >
+                    <TableCell colSpan={10} className="text-center py-12 text-muted-foreground">
                       No deals match your filters.
                     </TableCell>
                   </TableRow>
@@ -364,10 +327,7 @@ export function DealsClient({
           </CardContent>
         </Card>
 
-        <BulkActionBar
-          selectedCount={selectedIds.size}
-          onClear={() => setSelectedIds(new Set())}
-        >
+        <BulkActionBar selectedCount={selectedIds.size} onClear={() => setSelectedIds(new Set())}>
           <Button
             type="button"
             variant="outline"

@@ -1,23 +1,7 @@
 import "server-only";
-import {
-  and,
-  count,
-  desc,
-  eq,
-  inArray,
-  isNull,
-  lt,
-  or,
-  type SQL,
-} from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, lt, or, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import {
-  clients,
-  dealStages,
-  deals,
-  insuranceCompanies,
-  profiles,
-} from "@/db/schema";
+import { clients, dealStages, deals, insuranceCompanies, profiles } from "@/db/schema";
 import type { ServerVisibilityScope } from "@/lib/rbac";
 
 export interface KeysetCursor {
@@ -37,10 +21,7 @@ export function buildDealScopeWhere(scope: ServerVisibilityScope): SQL | undefin
             eq(deals.teamLeadId, scope.profileId),
             eq(deals.assignedDoId, scope.profileId),
           )
-        : or(
-            eq(deals.teamLeadId, scope.profileId),
-            eq(deals.assignedDoId, scope.profileId),
-          )
+        : or(eq(deals.teamLeadId, scope.profileId), eq(deals.assignedDoId, scope.profileId))
       : eq(deals.assignedDoId, scope.profileId);
 
   return and(notDeleted, accessFilter);
@@ -60,10 +41,7 @@ export async function getPaginatedDeals(
   const cursorWhere = options.cursor
     ? or(
         lt(deals.createdAt, options.cursor.createdAt),
-        and(
-          eq(deals.createdAt, options.cursor.createdAt),
-          lt(deals.id, options.cursor.id),
-        ),
+        and(eq(deals.createdAt, options.cursor.createdAt), lt(deals.id, options.cursor.id)),
       )
     : undefined;
 
@@ -93,10 +71,7 @@ export async function getPaginatedDeals(
       .from(deals)
       .leftJoin(clients, eq(deals.clientId, clients.id))
       .leftJoin(dealStages, eq(deals.stageId, dealStages.id))
-      .leftJoin(
-        insuranceCompanies,
-        eq(deals.insuranceCompanyId, insuranceCompanies.id),
-      )
+      .leftJoin(insuranceCompanies, eq(deals.insuranceCompanyId, insuranceCompanies.id))
       .leftJoin(profiles, eq(deals.assignedDoId, profiles.id))
       .where(combinedWhere)
       .orderBy(desc(deals.createdAt), desc(deals.id))
@@ -127,8 +102,6 @@ export async function getPaginatedDeals(
     })),
     totalCount: Number(totalResult[0]?.total ?? 0),
     nextCursor:
-      hasMore && lastRow
-        ? { createdAt: lastRow.createdAt.toISOString(), id: lastRow.id }
-        : null,
+      hasMore && lastRow ? { createdAt: lastRow.createdAt.toISOString(), id: lastRow.id } : null,
   };
 }

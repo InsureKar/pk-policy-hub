@@ -12,6 +12,7 @@ import {
   taxRecords,
 } from "@/db/schema";
 import type { ServerVisibilityScope } from "@/lib/rbac";
+import { buildDealScopeWhere } from "./deals.queries";
 
 function buildReceivableScope(scope: ServerVisibilityScope) {
   if (scope.all) return undefined;
@@ -127,9 +128,7 @@ export async function getTaxRecordsList() {
 }
 
 export async function getSalesLedgerList(scope: ServerVisibilityScope) {
-  const scopeWhere = scope.all
-    ? undefined
-    : eq(deals.assignedDoId, scope.profileId);
+  const scopeWhere = buildDealScopeWhere(scope);
   return db
     .select({
       id: deals.id,

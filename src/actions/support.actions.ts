@@ -30,9 +30,7 @@ const CreateTicketSchema = z.object({
   priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
 });
 
-export async function createTaskAction(
-  input: z.infer<typeof CreateTaskSchema>,
-) {
+export async function createTaskAction(input: z.infer<typeof CreateTaskSchema>) {
   return safeActionHandler(async () => {
     const session = await requireSession();
     const parsed = CreateTaskSchema.parse(input);
@@ -54,24 +52,18 @@ export async function createTaskAction(
   });
 }
 
-export async function updateTaskStatusAction(
-  input: z.infer<typeof UpdateTaskStatusSchema>,
-) {
+export async function updateTaskStatusAction(input: z.infer<typeof UpdateTaskStatusSchema>) {
   return safeActionHandler(async () => {
     const session = await requireSession();
     const parsed = UpdateTaskStatusSchema.parse(input);
 
-    const isPrivileged =
-      session.role === "admin" || session.role === "management";
+    const isPrivileged = session.role === "admin" || session.role === "management";
 
     const where = isPrivileged
       ? eq(tasks.id, parsed.id)
       : and(
           eq(tasks.id, parsed.id),
-          or(
-            eq(tasks.createdBy, session.profileId),
-            eq(tasks.assignedTo, session.profileId),
-          ),
+          or(eq(tasks.createdBy, session.profileId), eq(tasks.assignedTo, session.profileId)),
         );
 
     await db
@@ -87,9 +79,7 @@ export async function updateTaskStatusAction(
   });
 }
 
-export async function createTicketAction(
-  input: z.infer<typeof CreateTicketSchema>,
-) {
+export async function createTicketAction(input: z.infer<typeof CreateTicketSchema>) {
   return safeActionHandler(async () => {
     const session = await requireSession();
     const parsed = CreateTicketSchema.parse(input);

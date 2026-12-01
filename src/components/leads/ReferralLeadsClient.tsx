@@ -5,21 +5,27 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
-import { fmtDate, fmtPKR } from "@/lib/format";
 import {
-  SearchableSelect,
-  type SearchableOption,
-} from "@/components/shared/SearchableSelect";
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { fmtDate, fmtPKR } from "@/lib/format";
+import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
+import { StatusBadge } from "@/components/shared/StatusBadge";
+import { SearchInput, SortableHead, type SortDirection } from "@/components/shared/TableControls";
 import {
   assignLeadsToDoAction,
   assignLeadsToTeamLeadAction,
   convertReferralLeadToClientAction,
 } from "@/actions/leads.actions";
 import { toast } from "sonner";
-import { Search, Upload, UserCheck, ArrowRightCircle } from "lucide-react";
+import { ArrowRightCircle, Upload, UserCheck, X } from "lucide-react";
 import type { UserRole } from "@/lib/rbac";
 
 export interface ReferralLeadItem {
@@ -37,6 +43,8 @@ export interface ReferralLeadItem {
   doName: string;
   createdAt: string;
 }
+
+type SortKey = "partner" | "estimatedPremium" | "createdAt";
 
 interface ReferralLeadsClientProps {
   role: UserRole;
@@ -60,19 +68,26 @@ export function ReferralLeadsClient({
   const [search, setSearch] = useState("");
   const [partnerFilter, setPartnerFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [sortKey, setSortKey] = useState<SortKey>("createdAt");
+  const [sortDir, setSortDir] = useState<SortDirection>("desc");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [targetTlId, setTargetTlId] = useState("");
   const [targetDoId, setTargetDoId] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const toggleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "partner" ? "asc" : "desc");
+    }
+  };
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return leads.filter((l) => {
-      if (
-        isAdminOrMgmt &&
-        partnerFilter !== "all" &&
-        l.referralPartnerName !== partnerFilter
-      ) {
+    const list = leads.filter((l) => {
+      if (isAdminOrMgmt && partnerFilter !== "all" && l.referralPartnerName !== partnerFilter) {
         return false;
       }
       if (statusFilter !== "all" && l.status !== statusFilter) return false;
@@ -86,7 +101,18 @@ export function ReferralLeadsClient({
       }
       return true;
     });
-  }, [leads, isAdminOrMgmt, partnerFilter, statusFilter, search]);
+
+    return [...list].sort((a, b) => {
+      const factor = sortDir === "asc" ? 1 : -1;
+      if (sortKey === "partner") {
+        return a.referralPartnerName.localeCompare(b.referralPartnerName) * factor;
+      }
+      if (sortKey === "estimatedPremium") {
+        return (Number(a.estimatedPremium ?? 0) - Number(b.estimatedPremium ?? 0)) * factor;
+      }
+      return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * factor;
+    });
+  }, [leads, isAdminOrMgmt, partnerFilter, statusFilter, search, sortKey, sortDir]);
 
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((l) => selectedIds.includes(l.id));
@@ -100,9 +126,7 @@ export function ReferralLeadsClient({
   };
 
   const toggleOne = (id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
   const handleAssignToTeamLead = async () => {
@@ -136,9 +160,7 @@ export function ReferralLeadsClient({
       toast.error(res.error);
       return;
     }
-    toast.success(
-      `Assigned ${res.data?.assignedCount} leads to DO ${res.data?.doName}.`,
-    );
+    toast.success(`Assigned ${res.data?.assignedCount} leads to DO ${res.data?.doName}.`);
     setSelectedIds([]);
     router.refresh();
   };
@@ -156,216 +178,237 @@ export function ReferralLeadsClient({
   };
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Referral Leads
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {isAdminOrMgmt
-              ? "Filter by referral partner and assign leads to Team Leads."
-              : isTeamLead
-                ? "Assign your team's referral leads to subordinate DOs."
-                : "Your assigned referral leads ready for conversion."}
-          </p>
+    <TooltipProvider delayDuration={150}>
+      <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">Referral Leads</h1>
+            <p className="text-sm text-muted-foreground">
+              {isAdminOrMgmt
+                ? "Filter by referral partner and assign leads to Team Leads."
+                : isTeamLead
+                  ? "Assign your team's referral leads to subordinate DOs."
+                  : "Your assigned referral leads ready for conversion."}
+            </p>
+          </div>
+          {isAdminOrMgmt && (
+            <Link href="/leads/referral/upload">
+              <Button size="sm">
+                <Upload className="w-4 h-4 mr-1.5" /> Bulk Upload Leads
+              </Button>
+            </Link>
+          )}
         </div>
-        {isAdminOrMgmt && (
-          <Link href="/leads/referral/upload">
-            <Button size="sm">
-              <Upload className="w-4 h-4 mr-1.5" /> Bulk Upload Leads
-            </Button>
-          </Link>
-        )}
-      </div>
 
-      {/* Filters Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="relative">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-muted-foreground" />
-          <Input
+        {/* Filters Row */}
+        <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+          <SearchInput
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search client, phone..."
-            className="pl-9 h-9"
+            onChange={setSearch}
+            placeholder="Search client, phone, or partner..."
           />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 max-w-xl">
+            {isAdminOrMgmt && (
+              <SearchableSelect
+                options={[{ value: "all", label: "All Referral Partners" }, ...partnerOptions]}
+                value={partnerFilter}
+                onValueChange={setPartnerFilter}
+                placeholder="Filter by Referral Partner"
+                searchPlaceholder="Search partner name..."
+              />
+            )}
+
+            <SearchableSelect
+              options={[
+                { value: "all", label: "All Statuses" },
+                { value: "unassigned", label: "Unassigned" },
+                { value: "assigned_to_team", label: "Assigned to Team Lead" },
+                { value: "assigned_to_do", label: "Assigned to DO" },
+                { value: "converted", label: "Converted" },
+              ]}
+              value={statusFilter}
+              onValueChange={setStatusFilter}
+              placeholder="Filter by Status"
+            />
+          </div>
         </div>
 
-        {/* Partner Filter — strictly for Admin & Management */}
-        {isAdminOrMgmt && (
-          <SearchableSelect
-            options={[
-              { value: "all", label: "All Referral Partners" },
-              ...partnerOptions,
-            ]}
-            value={partnerFilter}
-            onValueChange={setPartnerFilter}
-            placeholder="Filter by Referral Partner"
-            searchPlaceholder="Search partner name..."
-          />
+        {/* Bulk Assignment Bar (Admin/Management -> TL, or TL -> DO) */}
+        {(isAdminOrMgmt || isTeamLead) && selectedIds.length > 0 && (
+          <Card className="border-primary/40 bg-primary/5">
+            <CardContent className="py-3 px-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-medium tabular-nums">
+                <span>{selectedIds.length} lead(s) selected</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-6 w-6 rounded-full"
+                  onClick={() => setSelectedIds([])}
+                  aria-label="Clear selected leads"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {isAdminOrMgmt && (
+                  <>
+                    <div className="w-64">
+                      <SearchableSelect
+                        options={teamLeadOptions}
+                        value={targetTlId}
+                        onValueChange={setTargetTlId}
+                        placeholder="Select Team Lead..."
+                        searchPlaceholder="Search Team Lead..."
+                      />
+                    </div>
+                    <Button
+                      size="sm"
+                      className="rounded-full"
+                      disabled={!targetTlId || busy}
+                      onClick={handleAssignToTeamLead}
+                    >
+                      <UserCheck className="w-4 h-4 mr-1.5" /> Assign to Team Lead
+                    </Button>
+                  </>
+                )}
+
+                {(isTeamLead || isAdminOrMgmt) && doOptions.length > 0 && (
+                  <>
+                    <div className="w-64">
+                      <SearchableSelect
+                        options={doOptions}
+                        value={targetDoId}
+                        onValueChange={setTargetDoId}
+                        placeholder="Select Subordinate DO..."
+                        searchPlaceholder="Search DO..."
+                      />
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="rounded-full"
+                      disabled={!targetDoId || busy}
+                      onClick={handleAssignToDo}
+                    >
+                      <UserCheck className="w-4 h-4 mr-1.5" /> Assign to DO
+                    </Button>
+                  </>
+                )}
+              </div>
+            </CardContent>
+          </Card>
         )}
 
-        <SearchableSelect
-          options={[
-            { value: "all", label: "All Statuses" },
-            { value: "unassigned", label: "Unassigned" },
-            { value: "assigned_to_team", label: "Assigned to Team Lead" },
-            { value: "assigned_to_do", label: "Assigned to DO" },
-            { value: "converted", label: "Converted" },
-          ]}
-          value={statusFilter}
-          onValueChange={setStatusFilter}
-          placeholder="Filter by Status"
-        />
-      </div>
-
-      {/* Bulk Assignment Bar (Admin/Management -> TL, or TL -> DO) */}
-      {(isAdminOrMgmt || isTeamLead) && selectedIds.length > 0 && (
-        <Card className="border-primary/40 bg-primary/5">
-          <CardContent className="py-3 px-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-sm font-medium">
-              {selectedIds.length} lead(s) selected
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {isAdminOrMgmt && (
-                <>
-                  <div className="w-64">
-                    <SearchableSelect
-                      options={teamLeadOptions}
-                      value={targetTlId}
-                      onValueChange={setTargetTlId}
-                      placeholder="Select Team Lead..."
-                      searchPlaceholder="Search Team Lead..."
-                    />
-                  </div>
-                  <Button
-                    size="sm"
-                    disabled={!targetTlId || busy}
-                    onClick={handleAssignToTeamLead}
-                  >
-                    <UserCheck className="w-4 h-4 mr-1.5" /> Assign to Team Lead
-                  </Button>
-                </>
-              )}
-
-              {(isTeamLead || isAdminOrMgmt) && doOptions.length > 0 && (
-                <>
-                  <div className="w-64">
-                    <SearchableSelect
-                      options={doOptions}
-                      value={targetDoId}
-                      onValueChange={setTargetDoId}
-                      placeholder="Select Subordinate DO..."
-                      searchPlaceholder="Search DO..."
-                    />
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={!targetDoId || busy}
-                    onClick={handleAssignToDo}
-                  >
-                    <UserCheck className="w-4 h-4 mr-1.5" /> Assign to DO
-                  </Button>
-                </>
-              )}
-            </div>
+        {/* Leads Table */}
+        <Card>
+          <CardContent className="p-0">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  {(isAdminOrMgmt || isTeamLead) && (
+                    <TableHead className="w-10">
+                      <Checkbox
+                        checked={allFilteredSelected}
+                        onCheckedChange={toggleAll}
+                        aria-label="Select all visible leads"
+                      />
+                    </TableHead>
+                  )}
+                  <SortableHead
+                    label="Referral Partner"
+                    active={sortKey === "partner"}
+                    direction={sortDir}
+                    onSort={() => toggleSort("partner")}
+                  />
+                  <TableHead>Client Name</TableHead>
+                  <TableHead>Phone</TableHead>
+                  <SortableHead
+                    label="Est. Premium"
+                    align="right"
+                    active={sortKey === "estimatedPremium"}
+                    direction={sortDir}
+                    onSort={() => toggleSort("estimatedPremium")}
+                  />
+                  <TableHead>Status</TableHead>
+                  <TableHead>Team Lead</TableHead>
+                  <TableHead>Assigned DO</TableHead>
+                  <SortableHead
+                    label="Uploaded"
+                    active={sortKey === "createdAt"}
+                    direction={sortDir}
+                    onSort={() => toggleSort("createdAt")}
+                  />
+                  <TableHead className="text-right w-16">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filtered.map((l) => {
+                  const isSelected = selectedIds.includes(l.id);
+                  return (
+                    <TableRow key={l.id} data-state={isSelected ? "selected" : undefined}>
+                      {(isAdminOrMgmt || isTeamLead) && (
+                        <TableCell>
+                          <Checkbox
+                            checked={isSelected}
+                            onCheckedChange={() => toggleOne(l.id)}
+                            aria-label={`Select lead ${l.clientName}`}
+                          />
+                        </TableCell>
+                      )}
+                      <TableCell className="font-semibold text-foreground">
+                        {l.referralPartnerName}
+                      </TableCell>
+                      <TableCell className="font-medium">{l.clientName}</TableCell>
+                      <TableCell className="tabular-nums">{l.phone}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {l.estimatedPremium ? fmtPKR(Number(l.estimatedPremium)) : "—"}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={l.status} />
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">{l.teamLeadName}</TableCell>
+                      <TableCell className="text-muted-foreground">{l.doName}</TableCell>
+                      <TableCell className="text-muted-foreground whitespace-nowrap">
+                        {fmtDate(l.createdAt)}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {l.status !== "converted" ? (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8"
+                                disabled={busy}
+                                onClick={() => handleConvert(l.id)}
+                                aria-label={`Convert ${l.clientName} to client`}
+                              >
+                                <ArrowRightCircle className="w-4 h-4 text-primary" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>Convert to Client</TooltipContent>
+                          </Tooltip>
+                        ) : (
+                          <StatusBadge status="converted" />
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+                {filtered.length === 0 && (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={10} className="text-center py-12 text-muted-foreground">
+                      No referral leads found.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
           </CardContent>
         </Card>
-      )}
-
-      {/* Leads Table */}
-      <Card>
-        <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
-              <tr>
-                {(isAdminOrMgmt || isTeamLead) && (
-                  <th className="px-4 py-3 w-10">
-                    <Checkbox
-                      checked={allFilteredSelected}
-                      onCheckedChange={toggleAll}
-                    />
-                  </th>
-                )}
-                <th className="text-left px-4 py-3">Referral Partner</th>
-                <th className="text-left px-4 py-3">Client Name</th>
-                <th className="text-left px-4 py-3">Phone</th>
-                <th className="text-right px-4 py-3">Est. Premium</th>
-                <th className="text-left px-4 py-3">Status</th>
-                <th className="text-left px-4 py-3">Team Lead</th>
-                <th className="text-left px-4 py-3">Assigned DO</th>
-                <th className="text-left px-4 py-3">Uploaded</th>
-                <th className="text-right px-4 py-3">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {filtered.map((l) => (
-                <tr key={l.id} className="hover:bg-muted/30 transition-colors">
-                  {(isAdminOrMgmt || isTeamLead) && (
-                    <td className="px-4 py-3">
-                      <Checkbox
-                        checked={selectedIds.includes(l.id)}
-                        onCheckedChange={() => toggleOne(l.id)}
-                      />
-                    </td>
-                  )}
-                  <td className="px-4 py-3 font-medium">
-                    {l.referralPartnerName}
-                  </td>
-                  <td className="px-4 py-3">{l.clientName}</td>
-                  <td className="px-4 py-3">{l.phone}</td>
-                  <td className="px-4 py-3 text-right">
-                    {l.estimatedPremium
-                      ? fmtPKR(Number(l.estimatedPremium))
-                      : "—"}
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge variant="outline" className="capitalize">
-                      {l.status.replace(/_/g, " ")}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {l.teamLeadName}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {l.doName}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {fmtDate(l.createdAt)}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {l.status !== "converted" ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={() => handleConvert(l.id)}
-                      >
-                        <ArrowRightCircle className="w-4 h-4 mr-1" /> Convert
-                      </Button>
-                    ) : (
-                      <span className="text-xs text-emerald-600 font-medium">
-                        Converted
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {filtered.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={10}
-                    className="text-center py-12 text-muted-foreground"
-                  >
-                    No referral leads found.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </CardContent>
-      </Card>
-    </div>
+      </div>
+    </TooltipProvider>
   );
 }

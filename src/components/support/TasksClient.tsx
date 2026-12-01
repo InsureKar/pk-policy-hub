@@ -2,10 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
-import {
-  createTaskAction,
-  updateTaskStatusAction,
-} from "@/actions/support.actions";
+import { createTaskAction, updateTaskStatusAction } from "@/actions/support.actions";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { SearchInput } from "@/components/shared/TableControls";
 import { Button } from "@/components/ui/button";
@@ -41,9 +38,7 @@ export function TasksClient({ tasks }: { tasks: TaskListItem[] }) {
     const q = search.trim().toLowerCase();
     if (!q) return tasks;
     return tasks.filter(
-      (t) =>
-        t.title.toLowerCase().includes(q) ||
-        (t.assigneeName ?? "").toLowerCase().includes(q),
+      (t) => t.title.toLowerCase().includes(q) || (t.assigneeName ?? "").toLowerCase().includes(q),
     );
   }, [tasks, search]);
 
@@ -113,13 +108,9 @@ export function TasksClient({ tasks }: { tasks: TaskListItem[] }) {
               {filtered.map((t) => (
                 <TableRow key={t.id}>
                   <TableCell className="font-semibold">{t.title}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {t.assigneeName ?? "—"}
-                  </TableCell>
+                  <TableCell className="text-muted-foreground">{t.assigneeName ?? "—"}</TableCell>
                   <TableCell className="capitalize">{t.priority}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {fmtDate(t.dueDate)}
-                  </TableCell>
+                  <TableCell className="text-muted-foreground">{fmtDate(t.dueDate)}</TableCell>
                   <TableCell>
                     <StatusBadge status={t.status} />
                   </TableCell>

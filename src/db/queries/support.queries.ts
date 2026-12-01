@@ -14,10 +14,7 @@ import type { ServerVisibilityScope } from "@/lib/rbac";
 export async function getTasksList(scope: ServerVisibilityScope) {
   const where = scope.all
     ? undefined
-    : or(
-        eq(tasks.createdBy, scope.profileId),
-        eq(tasks.assignedTo, scope.profileId),
-      );
+    : or(eq(tasks.createdBy, scope.profileId), eq(tasks.assignedTo, scope.profileId));
 
   return db
     .select({
@@ -36,10 +33,7 @@ export async function getTasksList(scope: ServerVisibilityScope) {
     .limit(100);
 }
 
-export async function getTicketsList(
-  scope: ServerVisibilityScope,
-  section?: string,
-) {
+export async function getTicketsList(scope: ServerVisibilityScope, section?: string) {
   const scopeWhere = scope.all
     ? undefined
     : scope.role === "team_lead" && scope.ledTeamIds.length > 0
@@ -48,15 +42,9 @@ export async function getTicketsList(
           eq(tickets.assignedTo, scope.profileId),
           eq(tickets.createdBy, scope.profileId),
         )
-      : or(
-          eq(tickets.assignedTo, scope.profileId),
-          eq(tickets.createdBy, scope.profileId),
-        );
+      : or(eq(tickets.assignedTo, scope.profileId), eq(tickets.createdBy, scope.profileId));
 
-  const sectionWhere =
-    section === "mine"
-      ? eq(tickets.assignedTo, scope.profileId)
-      : scopeWhere;
+  const sectionWhere = section === "mine" ? eq(tickets.assignedTo, scope.profileId) : scopeWhere;
 
   return db
     .select({

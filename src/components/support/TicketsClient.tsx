@@ -32,13 +32,7 @@ export interface TicketListItem {
   createdAt: string;
 }
 
-export function TicketsClient({
-  title,
-  tickets,
-}: {
-  title: string;
-  tickets: TicketListItem[];
-}) {
+export function TicketsClient({ title, tickets }: { title: string; tickets: TicketListItem[] }) {
   const [search, setSearch] = useState("");
   const [subject, setSubject] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -47,9 +41,7 @@ export function TicketsClient({
     const q = search.trim().toLowerCase();
     if (!q) return tickets;
     return tickets.filter(
-      (t) =>
-        t.ticketNumber.toLowerCase().includes(q) ||
-        t.subject.toLowerCase().includes(q),
+      (t) => t.ticketNumber.toLowerCase().includes(q) || t.subject.toLowerCase().includes(q),
     );
   }, [tickets, search]);
 
@@ -75,9 +67,7 @@ export function TicketsClient({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-          <p className="text-sm text-muted-foreground">
-            {filtered.length} service desk tickets.
-          </p>
+          <p className="text-sm text-muted-foreground">{filtered.length} service desk tickets.</p>
         </div>
         <form onSubmit={handleCreate} className="flex items-center gap-2">
           <Input
@@ -116,15 +106,9 @@ export function TicketsClient({
                 <TableRow key={t.id}>
                   <TableCell className="font-semibold">{t.ticketNumber}</TableCell>
                   <TableCell className="font-semibold">{t.subject}</TableCell>
-                  <TableCell className="capitalize text-muted-foreground">
-                    {t.department}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {t.assigneeName ?? "—"}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {fmtDate(t.dueDate)}
-                  </TableCell>
+                  <TableCell className="capitalize text-muted-foreground">{t.department}</TableCell>
+                  <TableCell className="text-muted-foreground">{t.assigneeName ?? "—"}</TableCell>
+                  <TableCell className="text-muted-foreground">{fmtDate(t.dueDate)}</TableCell>
                   <TableCell>
                     <StatusBadge status={t.status} />
                   </TableCell>

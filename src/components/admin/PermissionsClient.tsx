@@ -107,9 +107,7 @@ export function PermissionsClient({
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          User Access &amp; Permissions
-        </h1>
+        <h1 className="text-2xl font-semibold tracking-tight">User Access &amp; Permissions</h1>
         <p className="text-sm text-muted-foreground">
           Default-deny screen permissions enforced in PostgreSQL &amp; Server Actions.
         </p>
@@ -160,9 +158,7 @@ export function PermissionsClient({
                     const current = permMap.get(item.key) ?? "none";
                     return (
                       <TableRow key={item.key}>
-                        <TableCell className="font-semibold">
-                          {item.label}
-                        </TableCell>
+                        <TableCell className="font-semibold">{item.label}</TableCell>
                         {LEVELS.map((lvl) => (
                           <TableCell key={lvl} className="text-center">
                             <Button

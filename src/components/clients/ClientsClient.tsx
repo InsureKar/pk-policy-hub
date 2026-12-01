@@ -2,10 +2,17 @@
 
 import { useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { StatusBadge } from "@/components/shared/StatusBadge";
+import { SearchInput, SortableHead, type SortDirection } from "@/components/shared/TableControls";
 import { fmtDate } from "@/lib/format";
-import { Search } from "lucide-react";
 
 export interface ClientListItem {
   id: string;
@@ -19,20 +26,44 @@ export interface ClientListItem {
   createdAt: string;
 }
 
+type SortKey = "name" | "createdAt";
+
 export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
   const [search, setSearch] = useState("");
+  const [sortKey, setSortKey] = useState<SortKey>("createdAt");
+  const [sortDir, setSortDir] = useState<SortDirection>("desc");
+
+  const toggleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "name" ? "asc" : "desc");
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return clients;
-    return clients.filter(
-      (c) =>
-        c.companyName.toLowerCase().includes(q) ||
-        (c.fullName && c.fullName.toLowerCase().includes(q)) ||
-        (c.phone && c.phone.toLowerCase().includes(q)) ||
-        (c.cnic && c.cnic.toLowerCase().includes(q)),
-    );
-  }, [clients, search]);
+    const list = q
+      ? clients.filter(
+          (c) =>
+            c.companyName.toLowerCase().includes(q) ||
+            (c.fullName && c.fullName.toLowerCase().includes(q)) ||
+            (c.phone && c.phone.toLowerCase().includes(q)) ||
+            (c.cnic && c.cnic.toLowerCase().includes(q)),
+        )
+      : clients;
+
+    return [...list].sort((a, b) => {
+      const factor = sortDir === "asc" ? 1 : -1;
+      if (sortKey === "name") {
+        const aName = a.companyName || a.fullName || "";
+        const bName = b.companyName || b.fullName || "";
+        return aName.localeCompare(bName) * factor;
+      }
+      return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * factor;
+    });
+  }, [clients, search, sortKey, sortDir]);
 
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
@@ -43,65 +74,64 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
             {filtered.length} client profiles in your authorized scope.
           </p>
         </div>
-        <div className="relative w-72">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name, phone, CNIC..."
-            className="pl-9 h-9"
-          />
-        </div>
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Search client name, phone, or CNIC..."
+        />
       </div>
 
       <Card>
-        <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
-              <tr>
-                <th className="text-left px-4 py-3">Company / Client</th>
-                <th className="text-left px-4 py-3">Type</th>
-                <th className="text-left px-4 py-3">Phone</th>
-                <th className="text-left px-4 py-3">CNIC</th>
-                <th className="text-left px-4 py-3">City</th>
-                <th className="text-left px-4 py-3">Created</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <SortableHead
+                  label="Company / Client"
+                  active={sortKey === "name"}
+                  direction={sortDir}
+                  onSort={() => toggleSort("name")}
+                />
+                <TableHead>Type</TableHead>
+                <TableHead>Phone</TableHead>
+                <TableHead>CNIC</TableHead>
+                <TableHead>City</TableHead>
+                <SortableHead
+                  label="Created"
+                  active={sortKey === "createdAt"}
+                  direction={sortDir}
+                  onSort={() => toggleSort("createdAt")}
+                />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {filtered.map((c) => (
-                <tr key={c.id} className="hover:bg-muted/30 transition-colors">
-                  <td className="px-4 py-3 font-medium">
-                    {c.companyName || c.fullName}
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge variant="outline" className="capitalize">
-                      {c.clientType}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-3">{c.phone ?? "—"}</td>
-                  <td className="px-4 py-3 text-muted-foreground">
+                <TableRow key={c.id}>
+                  <TableCell className="font-semibold text-foreground">
+                    {c.companyName || c.fullName || "—"}
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge status={c.clientType} />
+                  </TableCell>
+                  <TableCell className="tabular-nums">{c.phone ?? "—"}</TableCell>
+                  <TableCell className="text-muted-foreground tabular-nums">
                     {c.cnic ?? "—"}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {c.city ?? "—"}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">{c.city ?? "—"}</TableCell>
+                  <TableCell className="text-muted-foreground whitespace-nowrap">
                     {fmtDate(c.createdAt)}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
               {filtered.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="text-center py-12 text-muted-foreground"
-                  >
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={6} className="text-center py-12 text-muted-foreground">
                     No clients found.
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               )}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </CardContent>
       </Card>
     </div>

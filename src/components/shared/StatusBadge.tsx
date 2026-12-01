@@ -21,6 +21,8 @@ const STATUS_MAP: Record<string, { variant: BadgeProps["variant"]; label: string
   unassigned: { variant: "outline", label: "Unassigned" },
   draft: { variant: "outline", label: "Draft" },
   sent: { variant: "info", label: "Sent" },
+  corporate: { variant: "info", label: "Corporate" },
+  individual: { variant: "secondary", label: "Individual" },
 };
 
 export function StatusBadge({

@@ -1,15 +1,5 @@
 import "server-only";
-import {
-  and,
-  count,
-  desc,
-  eq,
-  inArray,
-  isNull,
-  lt,
-  or,
-  type SQL,
-} from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, lt, or, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { clients } from "@/db/schema";
 import type { ServerVisibilityScope } from "@/lib/rbac";
@@ -27,14 +17,8 @@ export function buildClientScopeWhere(scope: ServerVisibilityScope): SQL | undef
             eq(clients.teamLeadId, scope.profileId),
             eq(clients.doId, scope.profileId),
           )
-        : or(
-            eq(clients.teamLeadId, scope.profileId),
-            eq(clients.doId, scope.profileId),
-          )
-      : or(
-          eq(clients.doId, scope.profileId),
-          eq(clients.createdBy, scope.profileId),
-        );
+        : or(eq(clients.teamLeadId, scope.profileId), eq(clients.doId, scope.profileId))
+      : or(eq(clients.doId, scope.profileId), eq(clients.createdBy, scope.profileId));
 
   return and(notDeleted, accessFilter);
 }
@@ -53,10 +37,7 @@ export async function getPaginatedClients(
   const cursorWhere = options.cursor
     ? or(
         lt(clients.createdAt, options.cursor.createdAt),
-        and(
-          eq(clients.createdAt, options.cursor.createdAt),
-          lt(clients.id, options.cursor.id),
-        ),
+        and(eq(clients.createdAt, options.cursor.createdAt), lt(clients.id, options.cursor.id)),
       )
     : undefined;
 
@@ -101,8 +82,6 @@ export async function getPaginatedClients(
     })),
     totalCount: Number(totalResult[0]?.total ?? 0),
     nextCursor:
-      hasMore && lastRow
-        ? { createdAt: lastRow.createdAt.toISOString(), id: lastRow.id }
-        : null,
+      hasMore && lastRow ? { createdAt: lastRow.createdAt.toISOString(), id: lastRow.id } : null,
   };
 }
