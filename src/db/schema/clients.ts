@@ -33,6 +33,9 @@ export const clients = pgTable(
     createdBy: uuid("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: uuid("deleted_by"),
+    deleteReason: text("delete_reason"),
   },
   (table) => [
     index("idx_clients_do_id").on(table.doId),

@@ -1,0 +1,48 @@
+name: Weekly PostgreSQL Backup to Cloudflare R2
+
+on:
+  schedule:
+    # Every Sunday at 02:00 UTC (07:00 PKT)
+    - cron: "0 2 * * 0"
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install PostgreSQL 16 client & AWS CLI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16 awscli
+
+      - name: Run pg_dump (Direct Port 5432) & Compute SHA-256
+        env:
+          DATABASE_DIRECT_URL: ${{ secrets.DATABASE_DIRECT_URL }}
+        run: |
+          if [ -z "$DATABASE_DIRECT_URL" ]; then
+            echo "DATABASE_DIRECT_URL secret is not set" >&2
+            exit 1
+          fi
+          DATE=$(date -u +%Y-%m-%d)
+          YEAR=$(date -u +%Y)
+          MONTH=$(date -u +%m)
+          FILE="insurekar-prod-${DATE}.dump"
+          pg_dump "$DATABASE_DIRECT_URL" \
+            --format=custom \
+            --compress=9 \
+            --no-owner \
+            --no-privileges \
+            -f "$FILE"
+          sha256sum "$FILE" > "${FILE}.sha256"
+          echo "BACKUP_FILE=$FILE" >> "$GITHUB_ENV"
+          echo "BACKUP_PREFIX=weekly/${YEAR}/${MONTH}" >> "$GITHUB_ENV"
+
+      - name: Upload Backup & Checksum to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BACKUP_BUCKET: ${{ secrets.R2_BACKUP_BUCKET }}
+        run: |
+          aws s3 cp "$BACKUP_FILE" "s3://${R2_BACKUP_BUCKET}/${BACKUP_PREFIX}/${BACKUP_FILE}" --endpoint-url "$R2_ENDPOINT"
+          aws s3 cp "${BACKUP_FILE}.sha256" "s3://${R2_BACKUP_BUCKET}/${BACKUP_PREFIX}/${BACKUP_FILE}.sha256" --endpoint-url "$R2_ENDPOINT"

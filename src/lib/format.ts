@@ -13,5 +13,10 @@ export const fmtPct = (n: number | null | undefined, d = 2) => `${fmtNum(n, d)}%
 export const fmtDate = (d: string | Date | null | undefined) => {
   if (!d) return "—";
   const dt = typeof d === "string" ? new Date(d) : d;
-  return dt.toLocaleDateString("en-PK", { day: "2-digit", month: "short", year: "numeric" });
+  return dt.toLocaleDateString("en-PK", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Karachi",
+  });
 };
