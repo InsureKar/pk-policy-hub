@@ -4,4 +4,7 @@ export * from "./master";
 export * from "./clients";
 export * from "./deals";
 export * from "./leads";
+export * from "./accounts";
+export * from "./operations";
+export * from "./support";
 export * from "./relations";

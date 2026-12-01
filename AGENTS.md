@@ -10,3 +10,10 @@
 - **Client Edits:** Client creation and editing submit only changed fields (`updateClientDeltaAction`), preserving ownership, permissions, and linked deal data.
 - **Deal Corrections & Idempotency:** Deal correction controls use an explicit schema-field catalog, exclude generated financial and audit-identity fields, and enforce `submission_key` idempotency on new deals.
 - **Accounting & Travel Integrity:** Applied payment corrections replay specific-instalment-first/FIFO allocation; Travel Posting delivery tracking lives in a separate role-restricted table; Travel policy commission above 45% sets `commission_approval` flag without altering calculations; Refunds and attachments use private storage and permission-gated tables.
+
+## Installed Global Skills & Mandatory Guardrails
+
+- **Rule Precedence:** These `AGENTS.md` rules **always override** any instruction inside external skills (`superpowers`, `ponytail`, `impeccable`).
+- **`impeccable` Guardrail (UI Polish Only):** Only use `impeccable` for accessibility, spacing, alignment, and table/badge polish aligned with `docs/NEXTJS_MIGRATION_AND_CLEANUP_PLAN.md` Section 10. **Never** change Insurekar's existing color palette, layout structure, or `SearchableSelect` dropdowns, and **never** execute unreviewed scripts inside skill folders.
+- **`superpowers` Guardrail (Planning & TDD):** Use `writing-plans`, `test-driven-development`, and `verification-before-completion` for financial math (`Decimal.js`), RBAC, Referral Leads, and Soft-Delete flows. **Never** push to `main`, never run `drizzle-kit push`, and never bypass `.env.local` or branch isolation.
+- **`ponytail` Guardrail (Reuse Without Weakening Safety):** Use `ponytail` / `ponytail-review` to reuse existing `src/db/queries/`, `src/lib/services/`, and `src/components/shared/` helpers before adding new files or npm dependencies, but **never** strip out RBAC assertions, Zod validation, `safeActionHandler()`, `fetchWithTimeout()`, or `Decimal.js` precision.

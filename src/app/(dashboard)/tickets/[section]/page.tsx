@@ -1,6 +1,11 @@
 import { redirect } from "next/navigation";
-import { assertTeamLeadOrAbove, requireSession } from "@/lib/rbac";
-import { Card, CardContent } from "@/components/ui/card";
+import { getTicketsList } from "@/db/queries/support.queries";
+import {
+  assertTeamLeadOrAbove,
+  getServerVisibilityScope,
+  requireSession,
+} from "@/lib/rbac";
+import { TicketsClient } from "@/components/support/TicketsClient";
 
 export const dynamic = "force-dynamic";
 
@@ -29,21 +34,17 @@ export default async function TicketsSectionPage({
     redirect("/dashboard");
   }
 
+  const scope = await getServerVisibilityScope();
+  const rows = await getTicketsList(scope, section);
   const title = TITLES[section] ?? "Service Desk";
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="text-sm text-muted-foreground">
-          Role-verified Service Desk view.
-        </p>
-      </div>
-      <Card>
-        <CardContent className="py-12 text-center text-sm text-muted-foreground">
-          {title} queue is active.
-        </CardContent>
-      </Card>
-    </div>
+    <TicketsClient
+      title={title}
+      tickets={rows.map((r) => ({
+        ...r,
+        createdAt: r.createdAt.toISOString(),
+      }))}
+    />
   );
 }

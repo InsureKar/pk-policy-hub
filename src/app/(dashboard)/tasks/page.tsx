@@ -1,23 +1,19 @@
-import { requireSession } from "@/lib/rbac";
-import { Card, CardContent } from "@/components/ui/card";
+import { getTasksList } from "@/db/queries/support.queries";
+import { getServerVisibilityScope } from "@/lib/rbac";
+import { TasksClient } from "@/components/support/TasksClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function TasksPage() {
-  await requireSession();
+  const scope = await getServerVisibilityScope();
+  const rows = await getTasksList(scope);
+
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Tasks</h1>
-        <p className="text-sm text-muted-foreground">
-          Follow-up tasks and reminders across your deals.
-        </p>
-      </div>
-      <Card>
-        <CardContent className="py-12 text-center text-sm text-muted-foreground">
-          Tasks queue active.
-        </CardContent>
-      </Card>
-    </div>
+    <TasksClient
+      tasks={rows.map((r) => ({
+        ...r,
+        createdAt: r.createdAt.toISOString(),
+      }))}
+    />
   );
 }

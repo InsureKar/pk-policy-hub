@@ -104,11 +104,11 @@ AS $$
   SELECT EXISTS (
     SELECT 1
     FROM public.deals d
-    JOIN public.profiles p ON p.id = p_actor_id
+    LEFT JOIN public.user_roles ur ON ur.user_id = p_actor_id
     WHERE d.id = p_deal_id
       AND d.deleted_at IS NULL
       AND (
-        p.role IN ('admin', 'management')
+        ur.role IN ('admin', 'management')
         OR d.assigned_do_id = p_actor_id
         OR d.team_lead_id = p_actor_id
       )
