@@ -6,6 +6,7 @@ import { fmtPKR } from "@/lib/format";
 import { toast } from "sonner";
 import { GripVertical } from "lucide-react";
 import { WonDetailsDialog } from "@/components/WonDetailsDialog";
+import { LostReasonDialog, LOST_WITH_REASON } from "@/components/LostReasonDialog";
 import { useVisibilityScope, isVisibleRow } from "@/lib/visibility";
 
 const STAGE_COLORS: Record<string, string> = {
@@ -31,10 +32,10 @@ export function PipelineKanban({ lockUserId }: Props) {
     queryKey: ["pipeline-kanban"],
     queryFn: async () => {
       const [deals, stages, profiles, clients] = await Promise.all([
-        supabase.from("deals").select("id, deal_number, gross_premium, stage_id, assigned_do_id, team_lead_id, deal_type, client_id"),
+        supabase.from("deals").select("id, deal_number, gross_premium, stage_id, assigned_do_id, team_lead_id, deal_type, client_id, city"),
         supabase.from("deal_stages").select("id, name, sort_order, is_won, is_lost").order("sort_order"),
         supabase.from("profiles").select("id, full_name"),
-        supabase.from("clients").select("id, company_name, full_name"),
+        supabase.from("clients").select("id, company_name, full_name, client_type, poc_name, poc_number, phone, poc_designation, city"),
       ]);
       return {
         deals: deals.data ?? [],
@@ -47,16 +48,21 @@ export function PipelineKanban({ lockUserId }: Props) {
 
   const stages = data?.stages ?? [];
   const profileMap = useMemo(() => new Map((data?.profiles ?? []).map((p: any) => [p.id, p.full_name])), [data]);
-  const clientMap = useMemo(() => new Map((data?.clients ?? []).map((c: any) => [c.id, c.company_name || c.full_name || "—"])), [data]) as Map<string, string>;
+  const clientById = useMemo(() => new Map((data?.clients ?? []).map((c: any) => [c.id, c])), [data]) as Map<string, any>;
+  const dealCity = (d: any) => (d.city || clientById.get(d.client_id)?.city || "").trim();
+  const cities = useMemo(() => Array.from(new Set((data?.deals ?? []).map(dealCity).filter(Boolean))).sort(), [data, clientById]);
+  const [city, setCity] = useState("all");
 
   const deals = useMemo(() => {
     return (data?.deals ?? []).filter((d: any) => {
       if (!isVisibleRow(d, scope)) return false;
       if (userId !== "all" && d.assigned_do_id !== userId && d.team_lead_id !== userId) return false;
+      if (city !== "all" && dealCity(d).toLowerCase() !== city.toLowerCase()) return false;
       return true;
     });
-  }, [data, userId, scope]);
+  }, [data, userId, scope, city, clientById]);
 
+  const [lostPrompt, setLostPrompt] = useState<{ dealId: string; stageId: string } | null>(null);
   const [wonPrompt, setWonPrompt] = useState<{ dealId: string; stageId: string } | null>(null);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["pipeline-kanban"] });
@@ -68,6 +74,7 @@ export function PipelineKanban({ lockUserId }: Props) {
     const deal = (data?.deals ?? []).find((d: any) => d.id === dealId);
     if (deal?.stage_id === stageId) return;
     if (target?.is_won) { setWonPrompt({ dealId, stageId }); return; }
+    if (target?.name === LOST_WITH_REASON) { setLostPrompt({ dealId, stageId }); return; }
     const { error } = await supabase.from("deals").update({ stage_id: stageId }).eq("id", dealId);
     if (error) return toast.error(error.message);
     toast.success("Deal stage updated");
@@ -88,6 +95,10 @@ export function PipelineKanban({ lockUserId }: Props) {
           {(data?.profiles ?? []).filter((p: any) => scope.all || scope.ids.includes(p.id)).map((p: any) => (
             <option key={p.id} value={p.id}>{p.full_name}</option>
           ))}
+        </select>
+        <select className="h-9 rounded-md border bg-background px-3 text-sm" value={city} onChange={(e) => setCity(e.target.value)} aria-label="City">
+          <option value="all">All cities</option>
+          {cities.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
         <span className="text-sm text-muted-foreground ml-auto">{deals.length} deals · drag cards between stages</span>
       </div>
@@ -135,9 +146,23 @@ export function PipelineKanban({ lockUserId }: Props) {
                       </span>
                     </div>
                     <div className="text-sm font-semibold tabular-nums mt-1.5">{fmtPKR(Number(d.gross_premium || 0))}</div>
-                    <div className="text-xs text-muted-foreground mt-1 truncate">
-                      {d.client_id ? clientMap.get(d.client_id) : "—"}
-                    </div>
+                    {(() => {
+                      const c = d.client_id ? clientById.get(d.client_id) : null;
+                      const clientName = c ? (c.client_type === "individual" ? (c.full_name || c.poc_name) : (c.poc_name || c.full_name)) : null;
+                      const rows: Array<[string, string | null | undefined]> = [
+                        ["Client", clientName], ["Company", c?.company_name],
+                        ["Contact", c?.poc_number || c?.phone], ["Designation", c?.poc_designation], ["City", dealCity(d)],
+                      ];
+                      return (
+                        <div className="mt-1.5 space-y-0.5 text-xs">
+                          {rows.map(([k, v]) => (
+                            <div key={k} className="grid grid-cols-[72px_minmax(0,1fr)] gap-1">
+                              <span className="text-muted-foreground">{k}</span><span className="truncate">{v || "—"}</span>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
                 ))}
                 {list.length === 0 && (
@@ -151,6 +176,8 @@ export function PipelineKanban({ lockUserId }: Props) {
           <div className="text-sm text-muted-foreground py-8 w-full text-center">No pipeline stages configured.</div>
         )}
       </div>
+      <LostReasonDialog dealId={lostPrompt?.dealId ?? null} stageId={lostPrompt?.stageId ?? null}
+        onClose={() => setLostPrompt(null)} onSaved={() => { setLostPrompt(null); refresh(); }} />
       <WonDetailsDialog dealId={wonPrompt?.dealId ?? null} wonStageId={wonPrompt?.stageId ?? null}
         onClose={() => setWonPrompt(null)} onSaved={() => { setWonPrompt(null); refresh(); }} />
     </div>

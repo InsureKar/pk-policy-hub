@@ -29,6 +29,8 @@ import { openStorageDoc } from "@/lib/openStorageDoc";
 import { downloadAllDocs } from "@/lib/downloadAllDocs";
 import { DealRecordEditor, DealRecordDelete } from "@/components/DealRecordEditor";
 import { WonDetailsDialog } from "@/components/WonDetailsDialog";
+import { LostReasonDialog, LOST_WITH_REASON } from "@/components/LostReasonDialog";
+import { DealStageRemarks } from "@/components/DealStageRemarks";
 import { TravelPostingStatus } from "@/components/TravelPostingStatus";
 
 export const Route = createFileRoute("/_app/deals/$id")({
@@ -77,7 +79,7 @@ function DealDetail() {
         supabase.from("lead_sources").select("id, name"),
         supabase.from("profiles").select("id, full_name, team_id"),
         supabase.from("teams").select("id, name, lead_id"),
-        supabase.from("clients").select("id, company_name, full_name, client_type"),
+        supabase.from("clients").select("id, company_name, full_name, client_type, city"),
         supabase.from("app_settings").select("value").eq("key","tagged_premium_base_percentage").maybeSingle(),
         supabase.from("deal_documents").select("id, file_name, doc_type, storage_path, created_at").eq("deal_id", id).order("created_at", { ascending: false }),
         supabase.from("deal_installments").select("gross_premium, net_premium, commission_percentage, marketing_budget, loading, b2b_commission, payment_status").eq("deal_id", id).order("installment_number"),
@@ -172,9 +174,11 @@ function DealDetail() {
   const c = data.clients.find(x=>x.id===d.client_id);
   const clientName = c ? (c.client_type === "individual" ? (c.full_name || c.company_name) : c.company_name) : null;
 
+  const [lostStageId, setLostStageId] = useState<string | null>(null);
   const updateStage = async (newStage: string) => {
     if (newStage === d.stage_id) return;
     if (data.stages.find(s=>s.id===newStage)?.is_won) { setWonStageId(newStage); return; }
+    if (data.stages.find(s=>s.id===newStage)?.name === LOST_WITH_REASON) { setLostStageId(newStage); return; }
     setStageId(newStage);
     const { error } = await supabase.from("deals").update({ stage_id: newStage }).eq("id", id);
     if (error) toast.error(error.message); else { toast.success("Stage updated"); qc.invalidateQueries({ queryKey: ["deal", id] }); }
@@ -224,6 +228,9 @@ function DealDetail() {
             <WonDetailsDialog dealId={wonStageId ? id : null} wonStageId={wonStageId}
               onClose={() => setWonStageId(null)}
               onSaved={() => { setStageId(wonStageId!); setWonStageId(null); qc.invalidateQueries({ queryKey: ["deal", id] }); }} />
+            <LostReasonDialog dealId={lostStageId ? id : null} stageId={lostStageId}
+              onClose={() => setLostStageId(null)}
+              onSaved={() => { setStageId(lostStageId!); setLostStageId(null); qc.invalidateQueries({ queryKey: ["deal", id] }); qc.invalidateQueries({ queryKey: ["deal-stage-remarks", id] }); }} />
             {canManageDeal && (
               <>
                 <DealRecordEditor table="deals" title="Deal" record={d} onSaved={() => qc.invalidateQueries()} />
@@ -244,6 +251,8 @@ function DealDetail() {
             <KV k="Insurance Company" v={company || "—"} />
             <KV k="Product" v={type || "—"} />
             <KV k="Source" v={source || "—"} />
+            <KV k="City" v={d.city || c?.city || "—"} />
+            {d.lost_reason && <KV k="Lost Reason" v={d.lost_reason} />}
             <KV k="Stage" v={stage ? <Badge variant={stage.is_won?"default":stage.is_lost?"destructive":"secondary"}>{stage.name}</Badge> : "—"} />
             {canSeeFinancials && <KV k="Assigned DO" v={doName || "—"} />}
             {canSeeFinancials && <KV k="Team" v={team || "—"} />}
@@ -380,6 +389,7 @@ function DealDetail() {
       <StageHistory dealId={id} stages={data.stages} profiles={data.profiles} />
 
       <div className="mt-4">
+        <DealStageRemarks dealId={id} currentStageId={d.stage_id} stages={data.stages} profiles={data.profiles} />
         <DealTasks dealId={id} clientId={d.client_id} />
       </div>
 
@@ -448,6 +458,7 @@ function EditDealDialog({ deal, lists, onSaved }: { deal: any; lists: any; onSav
       insurance_type_id: f.insurance_type_id || null,
       source_id: f.source_id || null,
       assigned_do_id: f.assigned_do_id || deal.assigned_do_id || null,
+      city: (f.city ?? "").trim() || null,
       team_id: f.team_id || null,
       team_lead_id: f.team_lead_id || null,
       deal_type: f.deal_type,
@@ -506,6 +517,7 @@ function EditDealDialog({ deal, lists, onSaved }: { deal: any; lists: any; onSav
                 <SelectContent>{lists.types.map((t: any) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent>
               </Select>
             </Field>
+            <Field label="City"><Input value={f.city ?? ""} onChange={(e) => set("city", e.target.value)} /></Field>
             <Field label="Source">
               <Select value={f.source_id ?? ""} onValueChange={(v) => set("source_id", v)}>
                 <SelectTrigger><SelectValue placeholder="Select source"/></SelectTrigger>

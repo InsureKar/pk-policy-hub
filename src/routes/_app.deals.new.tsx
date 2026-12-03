@@ -52,7 +52,7 @@ function NewDealPage() {
     queryFn: async () => {
       // clients are automatically scoped by RLS to what the current user can see
       const [clients, stages, companies, types, sources, settings, people] = await Promise.all([
-        supabase.from("clients").select("id, company_name, full_name, client_type").order("company_name"),
+        supabase.from("clients").select("id, company_name, full_name, client_type, city").order("company_name"),
         supabase.from("deal_stages").select("*").order("sort_order"),
         supabase.from("insurance_companies").select("id, name").eq("active", true).order("name"),
         supabase.from("insurance_types").select("id, name").eq("active", true).order("name"),
@@ -90,7 +90,7 @@ function NewDealPage() {
   useEffect(() => { if (isTeamLeadCreator && user && !assignedTo) setAssignedTo(user.id); }, [isTeamLeadCreator, user, assignedTo]);
 
   const [form, setForm] = useState({
-    client_id: "", cover_note_number: "", policy_number: "",
+    client_id: "", city: "", cover_note_number: "", policy_number: "",
     source_id: "", insurance_company_id: "", insurance_type_id: "", stage_id: "",
     net_premium: 0,
     gross_premium: 0, commission_percentage: 0,
@@ -568,6 +568,7 @@ function NewDealPage() {
       created_by: user.id,
       ...(isTeamLeadCreator ? { assigned_do_id: assignedTo || user.id } : {}),
       client_id: form.client_id || null,
+      city: form.city.trim() || null,
       source_id: form.source_id || null,
       insurance_company_id: form.insurance_company_id || null,
       insurance_type_id: form.insurance_type_id || null,
@@ -756,7 +757,7 @@ function NewDealPage() {
             <CardHeader><CardTitle className="text-base">Basic Information</CardTitle></CardHeader>
             <CardContent className="grid sm:grid-cols-2 gap-4">
               <Field label="Client *">
-                <Select value={form.client_id} onValueChange={(v)=>set("client_id", v)}>
+                <Select value={form.client_id} onValueChange={(v)=>{ set("client_id", v); const cc = (lists?.clients as any[] | undefined)?.find(c=>c.id===v)?.city; if (cc && !form.city) set("city", cc); }}>
                   <SelectTrigger><SelectValue placeholder="Select client"/></SelectTrigger>
                   <SelectContent>{lists?.clients.map(c=><SelectItem key={c.id} value={c.id}>{clientLabel(c)}</SelectItem>)}</SelectContent>
                 </Select>
@@ -804,6 +805,7 @@ function NewDealPage() {
                 {cnError && <p className="text-xs text-destructive mt-1">{cnError}</p>}
               </Field>
               <Field label="Policy Number"><Input value={form.policy_number} onChange={(e)=>set("policy_number", e.target.value)}/></Field>
+              <Field label="City"><Input value={form.city} onChange={(e)=>set("city", e.target.value)} placeholder="e.g. Lahore"/></Field>
               <Field label="Source">
                 <Select value={form.source_id} onValueChange={(v)=>set("source_id", v)}>
                   <SelectTrigger><SelectValue placeholder="Source"/></SelectTrigger>

@@ -699,6 +699,49 @@ export type Database = {
           },
         ]
       }
+      deal_stage_remarks: {
+        Row: {
+          created_at: string
+          created_by: string
+          deal_id: string
+          id: string
+          remark: string
+          stage_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string
+          deal_id: string
+          id?: string
+          remark: string
+          stage_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          deal_id?: string
+          id?: string
+          remark?: string
+          stage_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "deal_stage_remarks_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "deals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deal_stage_remarks_stage_id_fkey"
+            columns: ["stage_id"]
+            isOneToOne: false
+            referencedRelation: "deal_stages"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       deal_stages: {
         Row: {
           created_at: string
@@ -743,6 +786,7 @@ export type Database = {
           b2b_transfer_status: string
           base_percentage: number | null
           base_premium: number | null
+          city: string | null
           client_id: string | null
           commission_after_tax: number | null
           commission_before_tax: number | null
@@ -760,6 +804,7 @@ export type Database = {
           insurance_company_id_payment: string | null
           insurance_type_id: string | null
           loading: number
+          lost_reason: string | null
           marketing_after_tax: number | null
           marketing_before_tax: number | null
           marketing_budget_percentage: number
@@ -807,6 +852,7 @@ export type Database = {
           b2b_transfer_status?: string
           base_percentage?: number | null
           base_premium?: number | null
+          city?: string | null
           client_id?: string | null
           commission_after_tax?: never
           commission_before_tax?: never
@@ -824,6 +870,7 @@ export type Database = {
           insurance_company_id_payment?: string | null
           insurance_type_id?: string | null
           loading?: number
+          lost_reason?: string | null
           marketing_after_tax?: never
           marketing_before_tax?: never
           marketing_budget_percentage?: number
@@ -870,6 +917,7 @@ export type Database = {
           b2b_transfer_status?: string
           base_percentage?: number | null
           base_premium?: number | null
+          city?: string | null
           client_id?: string | null
           commission_after_tax?: never
           commission_before_tax?: never
@@ -887,6 +935,7 @@ export type Database = {
           insurance_company_id_payment?: string | null
           insurance_type_id?: string | null
           loading?: number
+          lost_reason?: string | null
           marketing_after_tax?: never
           marketing_before_tax?: never
           marketing_budget_percentage?: number
