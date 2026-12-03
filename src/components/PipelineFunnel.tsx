@@ -156,7 +156,7 @@ export function PipelineFunnel({ lockUserId, title, onFilteredDealIdsChange }: P
     const m = new Map<string, { paid: number; due: number }>();
     for (const r of (data?.installments ?? [])) {
       const e = m.get(r.deal_id) ?? { paid: 0, due: 0 };
-      const isPaid = r.payment_status === "paid" || Number(r.paid_amount || 0) > 0;
+      const isPaid = r.payment_status === "paid" || (!r.payment_status && Number(r.paid_amount || 0) > 0);
       const value = Number(r.gross_premium || 0) || Number(r.amount || 0);
       if (isPaid) e.paid += Number(r.paid_amount || 0) || value;
       else e.due += value;
@@ -182,7 +182,7 @@ export function PipelineFunnel({ lockUserId, title, onFilteredDealIdsChange }: P
     const m = new Map<string, { tagged: number; date: Date | null }[]>();
     for (const r of (data?.installments ?? [])) {
       if (!customDealIds.has(r.deal_id)) continue;
-      const isPaid = r.payment_status === "paid" || Number(r.paid_amount || 0) > 0;
+      const isPaid = r.payment_status === "paid" || (!r.payment_status && Number(r.paid_amount || 0) > 0);
       if (!isPaid) continue;
       const gross = Number(r.gross_premium || 0);
       const mktPct = gross > 0 ? (Number(r.marketing_budget || 0) / gross) * 100 : 0;
@@ -210,7 +210,7 @@ export function PipelineFunnel({ lockUserId, title, onFilteredDealIdsChange }: P
     const m = new Map<string, { value: number; date: Date | null }[]>();
     for (const r of (data?.installments ?? [])) {
       if (customDealIds.has(r.deal_id)) continue;
-      const isPaid = r.payment_status === "paid" || Number(r.paid_amount || 0) > 0;
+      const isPaid = r.payment_status === "paid" || (!r.payment_status && Number(r.paid_amount || 0) > 0);
       if (!isPaid) continue;
       const value = Number(r.paid_amount || 0) || Number(r.gross_premium || 0) || Number(r.amount || 0);
       const list = m.get(r.deal_id) ?? [];
@@ -235,7 +235,7 @@ export function PipelineFunnel({ lockUserId, title, onFilteredDealIdsChange }: P
     const m = new Map<string, { tagged: number; date: Date | null }[]>();
     for (const r of (data?.installments ?? [])) {
       if (customDealIds.has(r.deal_id)) continue;
-      const isPaid = r.payment_status === "paid" || Number(r.paid_amount || 0) > 0;
+      const isPaid = r.payment_status === "paid" || (!r.payment_status && Number(r.paid_amount || 0) > 0);
       if (!isPaid) continue;
       const gross = Number(r.gross_premium || 0);
       const mktPct = gross > 0 ? (Number(r.marketing_budget || 0) / gross) * 100 : 0;
