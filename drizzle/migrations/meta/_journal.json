@@ -85,6 +85,13 @@
       "when": 1794923099110,
       "tag": "0011_tighten_open_access_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796314121713,
+      "tag": "0012_referral_leads_and_deal_assignment_guard",
+      "breakpoints": true
     }
   ]
 }

@@ -51,6 +51,7 @@ const groups: NavGroup[] = [
       { to: "/deals/new", label: "New Deal", icon: Plus, perm: "deals.add" },
       { to: "/pipeline", label: "Pipeline", icon: KanbanSquare, perm: "deals.pipeline" },
       { to: "/clients", label: "Clients", icon: Building2, module: "clients", perm: "clients.list" },
+      { to: "/leads/referrals", label: "Referral Leads", icon: Inbox },
       { to: "/leads/unassigned", label: "Unassigned Leads", icon: Inbox, module: "leads", roles: ["admin"], perm: "leads.unassigned" },
       { to: "/tasks", label: "Tasks", icon: CalendarClock, perm: "deals.tasks" },
     ],

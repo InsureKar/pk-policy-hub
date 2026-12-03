@@ -75,8 +75,8 @@ function DealDetail() {
         supabase.from("insurance_companies").select("id, name"),
         supabase.from("insurance_types").select("id, name"),
         supabase.from("lead_sources").select("id, name"),
-        supabase.from("profiles").select("id, full_name"),
-        supabase.from("teams").select("id, name"),
+        supabase.from("profiles").select("id, full_name, team_id"),
+        supabase.from("teams").select("id, name, lead_id"),
         supabase.from("clients").select("id, company_name, full_name, client_type"),
         supabase.from("app_settings").select("value").eq("key","tagged_premium_base_percentage").maybeSingle(),
         supabase.from("deal_documents").select("id, file_name, doc_type, storage_path, created_at").eq("deal_id", id).order("created_at", { ascending: false }),
@@ -431,6 +431,13 @@ function EditDealDialog({ deal, lists, onSaved }: { deal: any; lists: any; onSav
   const set = (k: string, v: any) => setF((p: any) => ({ ...p, [k]: v }));
   const setNum = (k: string, v: string) => set(k, Number(v) || 0);
   const clientLabel = (c: any) => (c.client_type === "individual" ? (c.full_name || c.company_name) : c.company_name) || "—";
+  // Assignment scope: Admin/Management anyone; Team Leads their team; DOs cannot reassign.
+  const { user: me, hasRole: hasRoleA } = useAuth();
+  const isMgr = hasRoleA(["admin", "management"]);
+  const isTL = !isMgr && hasRoleA(["team_lead"]);
+  const ledTeams = new Set<string>((lists.teams ?? []).filter((t: any) => t.lead_id === me?.id).map((t: any) => t.id));
+  const assigneeOptions = isMgr ? lists.profiles : (lists.profiles ?? []).filter((p: any) =>
+    p.id === deal.assigned_do_id || (isTL && (p.id === me?.id || (p.team_id && ledTeams.has(p.team_id)))));
 
   const save = async () => {
     if (!saveGuard.begin()) return;
@@ -440,7 +447,7 @@ function EditDealDialog({ deal, lists, onSaved }: { deal: any; lists: any; onSav
       insurance_company_id: f.insurance_company_id || null,
       insurance_type_id: f.insurance_type_id || null,
       source_id: f.source_id || null,
-      assigned_do_id: f.assigned_do_id || null,
+      assigned_do_id: f.assigned_do_id || deal.assigned_do_id || null,
       team_id: f.team_id || null,
       team_lead_id: f.team_lead_id || null,
       deal_type: f.deal_type,
@@ -506,9 +513,9 @@ function EditDealDialog({ deal, lists, onSaved }: { deal: any; lists: any; onSav
               </Select>
             </Field>
             <Field label="Assigned DO">
-              <Select value={f.assigned_do_id ?? ""} onValueChange={(v) => set("assigned_do_id", v)}>
+              <Select value={f.assigned_do_id ?? ""} onValueChange={(v) => set("assigned_do_id", v)} disabled={!isMgr && !isTL}>
                 <SelectTrigger><SelectValue placeholder="Select DO"/></SelectTrigger>
-                <SelectContent>{lists.profiles.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.full_name || "—"}</SelectItem>)}</SelectContent>
+                <SelectContent>{assigneeOptions.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.full_name || "—"}</SelectItem>)}</SelectContent>
               </Select>
             </Field>
             <Field label="Team">

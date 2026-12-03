@@ -2268,6 +2268,130 @@ export type Database = {
           },
         ]
       }
+      referral_leads: {
+        Row: {
+          assigned_at: string | null
+          assigned_by: string | null
+          assigned_to: string | null
+          city: string | null
+          created_at: string
+          email: string | null
+          id: string
+          lead_name: string
+          notes: string | null
+          phone: string | null
+          product: string | null
+          referral_person_id: string
+          status: string
+          updated_at: string
+          upload_batch: string | null
+          uploaded_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          assigned_at?: string | null
+          assigned_by?: string | null
+          assigned_to?: string | null
+          city?: string | null
+          created_at?: string
+          email?: string | null
+          id?: string
+          lead_name: string
+          notes?: string | null
+          phone?: string | null
+          product?: string | null
+          referral_person_id: string
+          status?: string
+          updated_at?: string
+          upload_batch?: string | null
+          uploaded_by?: string | null
+        }
+        Update: {
+          assigned_at?: string | null
+          assigned_by?: string | null
+          assigned_to?: string | null
+          city?: string | null
+          created_at?: string
+          email?: string | null
+          id?: string
+          lead_name?: string
+          notes?: string | null
+          phone?: string | null
+          product?: string | null
+          referral_person_id?: string
+          status?: string
+          updated_at?: string
+          upload_batch?: string | null
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "referral_leads_assigned_to_fkey"
+            columns: ["assigned_to"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referral_leads_referral_person_id_fkey"
+            columns: ["referral_person_id"]
+            isOneToOne: false
+            referencedRelation: "referral_persons"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      referral_persons: {
+        Row: {
+          city: string | null
+          cnic: string | null
+          created_at: string
+          created_by: string | null
+          email: string | null
+          full_name: string
+          id: string
+          linked_user_id: string | null
+          notes: string | null
+          phone: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          city?: string | null
+          cnic?: string | null
+          created_at?: string
+          created_by?: string | null
+          email?: string | null
+          full_name: string
+          id?: string
+          linked_user_id?: string | null
+          notes?: string | null
+          phone?: string | null
+          updated_at?: string
+        }
+        Update: {
+          city?: string | null
+          cnic?: string | null
+          created_at?: string
+          created_by?: string | null
+          email?: string | null
+          full_name?: string
+          id?: string
+          linked_user_id?: string | null
+          notes?: string | null
+          phone?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "referral_persons_linked_user_id_fkey"
+            columns: ["linked_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       refund_documents: {
         Row: {
           created_at: string
@@ -3870,6 +3994,11 @@ export type Database = {
         Returns: boolean
       }
       is_crm_user: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_my_referral: { Args: { _p: string }; Returns: boolean }
+      is_referral_manager: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       is_team_lead_of: { Args: { _user: string }; Returns: boolean }
       module_allows: {
         Args: {

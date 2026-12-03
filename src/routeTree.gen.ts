@@ -46,6 +46,7 @@ import { Route as AppAccountsTaxRouteImport } from './routes/_app.accounts.tax'
 import { Route as AppDealsIndexRouteImport } from './routes/_app.deals.index'
 import { Route as AppDealsIdRouteImport } from './routes/_app.deals.$id'
 import { Route as AppDealsNewRouteImport } from './routes/_app.deals.new'
+import { Route as AppLeadsReferralsRouteImport } from './routes/_app.leads.referrals'
 import { Route as AppLeadsUnassignedRouteImport } from './routes/_app.leads.unassigned'
 import { Route as AppOperationsIndexRouteImport } from './routes/_app.operations.index'
 import { Route as AppOperationsCommissionsRouteImport } from './routes/_app.operations.commissions'
@@ -251,6 +252,11 @@ const AppDealsNewRoute = AppDealsNewRouteImport.update({
   path: '/deals/new',
   getParentRoute: () => AppRoute,
 } as any)
+const AppLeadsReferralsRoute = AppLeadsReferralsRouteImport.update({
+  id: '/leads/referrals',
+  path: '/leads/referrals',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppLeadsUnassignedRoute = AppLeadsUnassignedRouteImport.update({
   id: '/leads/unassigned',
   path: '/leads/unassigned',
@@ -393,6 +399,7 @@ export interface FileRoutesByFullPath {
   '/accounts/tax': typeof AppAccountsTaxRoute
   '/deals/$id': typeof AppDealsIdRoute
   '/deals/new': typeof AppDealsNewRoute
+  '/leads/referrals': typeof AppLeadsReferralsRoute
   '/leads/unassigned': typeof AppLeadsUnassignedRoute
   '/operations/commissions': typeof AppOperationsCommissionsRoute
   '/operations/dispatch': typeof AppOperationsDispatchRoute
@@ -448,6 +455,7 @@ export interface FileRoutesByTo {
   '/accounts/tax': typeof AppAccountsTaxRoute
   '/deals/$id': typeof AppDealsIdRoute
   '/deals/new': typeof AppDealsNewRoute
+  '/leads/referrals': typeof AppLeadsReferralsRoute
   '/leads/unassigned': typeof AppLeadsUnassignedRoute
   '/operations/commissions': typeof AppOperationsCommissionsRoute
   '/operations/dispatch': typeof AppOperationsDispatchRoute
@@ -508,6 +516,7 @@ export interface FileRoutesById {
   '/_app/accounts/tax': typeof AppAccountsTaxRoute
   '/_app/deals/$id': typeof AppDealsIdRoute
   '/_app/deals/new': typeof AppDealsNewRoute
+  '/_app/leads/referrals': typeof AppLeadsReferralsRoute
   '/_app/leads/unassigned': typeof AppLeadsUnassignedRoute
   '/_app/operations/commissions': typeof AppOperationsCommissionsRoute
   '/_app/operations/dispatch': typeof AppOperationsDispatchRoute
@@ -568,6 +577,7 @@ export interface FileRouteTypes {
     | '/accounts/tax'
     | '/deals/$id'
     | '/deals/new'
+    | '/leads/referrals'
     | '/leads/unassigned'
     | '/operations/commissions'
     | '/operations/dispatch'
@@ -623,6 +633,7 @@ export interface FileRouteTypes {
     | '/accounts/tax'
     | '/deals/$id'
     | '/deals/new'
+    | '/leads/referrals'
     | '/leads/unassigned'
     | '/operations/commissions'
     | '/operations/dispatch'
@@ -682,6 +693,7 @@ export interface FileRouteTypes {
     | '/_app/accounts/tax'
     | '/_app/deals/$id'
     | '/_app/deals/new'
+    | '/_app/leads/referrals'
     | '/_app/leads/unassigned'
     | '/_app/operations/commissions'
     | '/_app/operations/dispatch'
@@ -974,6 +986,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDealsNewRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/leads/referrals': {
+      id: '/_app/leads/referrals'
+      path: '/leads/referrals'
+      fullPath: '/leads/referrals'
+      preLoaderRoute: typeof AppLeadsReferralsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/leads/unassigned': {
       id: '/_app/leads/unassigned'
       path: '/leads/unassigned'
@@ -1229,6 +1248,7 @@ interface AppRouteChildren {
   AppUsersRoute: typeof AppUsersRoute
   AppDealsIdRoute: typeof AppDealsIdRoute
   AppDealsNewRoute: typeof AppDealsNewRoute
+  AppLeadsReferralsRoute: typeof AppLeadsReferralsRoute
   AppLeadsUnassignedRoute: typeof AppLeadsUnassignedRoute
   AppDealsIndexRoute: typeof AppDealsIndexRoute
 }
@@ -1255,6 +1275,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppUsersRoute: AppUsersRoute,
   AppDealsIdRoute: AppDealsIdRoute,
   AppDealsNewRoute: AppDealsNewRoute,
+  AppLeadsReferralsRoute: AppLeadsReferralsRoute,
   AppLeadsUnassignedRoute: AppLeadsUnassignedRoute,
   AppDealsIndexRoute: AppDealsIndexRoute,
 }

@@ -18,7 +18,7 @@ type Table = keyof Database["public"]["Tables"];
 async function readAll(table: Table): Promise<Record<string, unknown>[]> {
   const rows: Record<string, unknown>[] = [];
   for (let start = 0; ; start += 500) {
-    const result = await supabase.from(table).select("*").order("id").range(start, start + 499);
+    const result = await (supabase as any).from(table).select("*").order("id").range(start, start + 499);
     if (result.error) throw new Error(`${table}: ${result.error.message}`);
     const page = (result.data ?? []) as unknown as Record<string, unknown>[];
     rows.push(...page);
