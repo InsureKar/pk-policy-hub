@@ -313,10 +313,10 @@ function DashboardPage() {
         <CardContent>
           <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
             {data.stages.map((s) => {
-              const count = data.deals.filter((d) => d.stage_id === s.id).length;
-              const value = data.deals.filter((d) => d.stage_id === s.id).reduce((a, d) => a + Number(d.gross_premium || 0), 0);
+              const count = cardDeals.filter((d) => d.stage_id === s.id).length;
+              const value = cardDeals.filter((d) => d.stage_id === s.id).reduce((a, d) => a + Number(d.gross_premium || 0), 0);
               return (
-                <button type="button" key={s.id} onClick={() => setDrill({ title: `Pipeline · ${s.name}`, deals: data.deals.filter((d) => d.stage_id === s.id) })} className="rounded-md border p-3 bg-card text-left cursor-pointer transition hover:border-primary/50 hover:shadow-md">
+                <button type="button" key={s.id} onClick={() => setDrill({ title: `Pipeline · ${s.name}`, deals: cardDeals.filter((d) => d.stage_id === s.id) })} className="rounded-md border p-3 bg-card text-left cursor-pointer transition hover:border-primary/50 hover:shadow-md">
                   <div className="text-xs text-muted-foreground">{s.name}</div>
                   <div className="text-lg font-semibold mt-1">{count}</div>
                   <div className="text-xs text-muted-foreground mt-0.5">{fmtPKR(value)}</div>

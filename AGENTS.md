@@ -22,3 +22,4 @@
 - Referral leads live in referral_persons/referral_leads; access is enforced by RLS (Admin/Management full, linked referrer only their own leads and only assignment/status/notes via trigger, assignees and their Team Leads read-only) so the UI never decides access.
 - Deal reassignment is guarded by a BEFORE UPDATE trigger: assignee can never be cleared, DOs cannot reassign, Team Leads only within their team; insert-time assignment stays in tg_deals_autofill.
 - Lead stages are rows in deal_stages; code keys only on is_won/is_lost, 'Invoice Issued' and 'Lost with Reason' (reason enforced by tg_deals_lost_reason). Stage remarks are append-only in deal_stage_remarks.
+- Stage reporting categories come from stageCategory() in StageMultiSelect.tsx (is_won/is_lost flags; Junk and On Hold are separate, never Lost); the funnel stage filter feeds the same filtered deal IDs as the other dashboard filters.

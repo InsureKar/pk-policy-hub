@@ -6,6 +6,7 @@ import { fmtPKR } from "@/lib/format";
 import { toast } from "sonner";
 import { GripVertical } from "lucide-react";
 import { WonDetailsDialog } from "@/components/WonDetailsDialog";
+import { StageMultiSelect } from "@/components/StageMultiSelect";
 import { LostReasonDialog, LOST_WITH_REASON } from "@/components/LostReasonDialog";
 import { useVisibilityScope, isVisibleRow } from "@/lib/visibility";
 
@@ -46,7 +47,9 @@ export function PipelineKanban({ lockUserId }: Props) {
     },
   });
 
-  const stages = data?.stages ?? [];
+  const allStages = data?.stages ?? [];
+  const [stageFilter, setStageFilter] = useState<string[]>([]);
+  const stages = stageFilter.length ? allStages.filter((s: any) => stageFilter.includes(s.id)) : allStages;
   const profileMap = useMemo(() => new Map((data?.profiles ?? []).map((p: any) => [p.id, p.full_name])), [data]);
   const clientById = useMemo(() => new Map((data?.clients ?? []).map((c: any) => [c.id, c])), [data]) as Map<string, any>;
   const dealCity = (d: any) => (d.city || clientById.get(d.client_id)?.city || "").trim();
@@ -70,7 +73,7 @@ export function PipelineKanban({ lockUserId }: Props) {
   };
 
   const moveDeal = async (dealId: string, stageId: string) => {
-    const target = stages.find((s: any) => s.id === stageId);
+    const target = allStages.find((s: any) => s.id === stageId);
     const deal = (data?.deals ?? []).find((d: any) => d.id === dealId);
     if (deal?.stage_id === stageId) return;
     if (target?.is_won) { setWonPrompt({ dealId, stageId }); return; }
@@ -100,7 +103,11 @@ export function PipelineKanban({ lockUserId }: Props) {
           <option value="all">All cities</option>
           {cities.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
-        <span className="text-sm text-muted-foreground ml-auto">{deals.length} deals · drag cards between stages</span>
+        <StageMultiSelect stages={allStages} value={stageFilter} onChange={setStageFilter} />
+        {(stageFilter.length > 0 || city !== "all" || (!lockUserId && userId !== "all")) && (
+          <button type="button" className="text-sm text-primary hover:underline" onClick={() => { setStageFilter([]); setCity("all"); if (!lockUserId) setUserId("all"); }}>Reset</button>
+        )}
+        <span className="text-sm text-muted-foreground ml-auto">{deals.filter((d: any) => !stageFilter.length || stageFilter.includes(d.stage_id)).length} deals · drag cards between stages</span>
       </div>
 
       <div className="flex gap-3 p-4 overflow-x-auto items-start">

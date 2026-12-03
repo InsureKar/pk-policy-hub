@@ -9,6 +9,7 @@ import { calculateDealFinancials } from "@/lib/calc";
 import { useVisibilityScope, isVisibleRow } from "@/lib/visibility";
 import { Circle } from "lucide-react";
 import { Link } from "@tanstack/react-router";
+import { StageMultiSelect, stageCategory, CATEGORY_LABEL } from "@/components/StageMultiSelect";
 
 type Props = {
   defaultFrom?: string;
@@ -56,6 +57,7 @@ export function PipelineFunnel({ lockUserId, title, onFilteredDealIdsChange }: P
   const [yearMonthDraft, setYearMonthDraft] = useState<string>("all"); // month picker inside year mode
   const [quarterDraft, setQuarterDraft] = useState<string>(String(Math.floor(now.getMonth() / 3) + 1));
   const [userDraft, setUserDraft] = useState<string>(lockUserId ?? "all");
+  const [stagesDraft, setStagesDraft] = useState<string[]>([]);
   const [drill, setDrill] = useState<{ title: string; subtitle: string; deals: any[] } | null>(null);
 
   const [applied, setApplied] = useState({
@@ -64,6 +66,7 @@ export function PipelineFunnel({ lockUserId, title, onFilteredDealIdsChange }: P
     month: -1,
     quarter: String(Math.floor(now.getMonth() / 3) + 1),
     userId: lockUserId ?? "all",
+    stageIds: [] as string[],
   });
 
   const { data } = useQuery({
@@ -281,6 +284,7 @@ export function PipelineFunnel({ lockUserId, title, onFilteredDealIdsChange }: P
         ? customWonInRange(d.id) > 0
         : planPaidInRange(d.id) > 0;
       if (!inPeriod && !paidInPeriod) return false;
+      if (applied.stageIds.length && !applied.stageIds.includes(d.stage_id)) return false;
       if (applied.userId !== "all") {
         if (!scope.all && !scope.ids.includes(applied.userId)) return false;
         if (d.assigned_do_id !== applied.userId && d.team_lead_id !== applied.userId) return false;
@@ -330,7 +334,8 @@ export function PipelineFunnel({ lockUserId, title, onFilteredDealIdsChange }: P
     setYearDraft(currentYear);
     setYearMonthDraft("all");
     setUserDraft(lockUserId ?? "all");
-    setApplied({ mode: "year", year: currentYear, month: -1, quarter: String(Math.floor(now.getMonth() / 3) + 1), userId: lockUserId ?? "all" });
+    setStagesDraft([]);
+    setApplied({ mode: "year", year: currentYear, month: -1, quarter: String(Math.floor(now.getMonth() / 3) + 1), userId: lockUserId ?? "all", stageIds: [] });
   };
 
   const apply = () => {
@@ -340,6 +345,7 @@ export function PipelineFunnel({ lockUserId, title, onFilteredDealIdsChange }: P
       month: modeDraft === "month" ? monthDraft : modeDraft === "year" ? (yearMonthDraft === "all" ? -1 : Number(yearMonthDraft)) : -1,
       quarter: quarterDraft,
       userId: userDraft,
+      stageIds: stagesDraft,
     });
   };
 
@@ -426,6 +432,7 @@ export function PipelineFunnel({ lockUserId, title, onFilteredDealIdsChange }: P
             </SelectContent>
           </Select>
         )}
+        <StageMultiSelect stages={data?.stages ?? []} value={stagesDraft} onChange={setStagesDraft} />
         <Button onClick={apply}>Apply</Button>
         <Button variant="ghost" onClick={reset}>Reset</Button>
         <span className="ml-auto text-xs font-medium text-muted-foreground">{periodLabel}</span>
@@ -435,7 +442,8 @@ export function PipelineFunnel({ lockUserId, title, onFilteredDealIdsChange }: P
       <div className="space-y-3">
         {title && <div className="text-sm font-semibold">{title}</div>}
         {sections.map((sec) => {
-          const inProgress = sec.deals.filter((d: any) => d.stage_id && !wonIds.has(d.stage_id) && !lostIds.has(d.stage_id));
+          const activeIds = new Set(stages.filter((s: any) => stageCategory(s) === "active").map((s: any) => s.id));
+          const inProgress = sec.deals.filter((d: any) => d.stage_id && activeIds.has(d.stage_id) && !wonIds.has(d.stage_id) && !lostIds.has(d.stage_id));
           const inProgressTotal = inProgress.reduce((a: number, d: any) => a + Number(d.gross_premium || 0), 0);
           return (
             <div key={sec.key} className="rounded-lg border bg-card p-4 shadow-sm">
@@ -447,7 +455,7 @@ export function PipelineFunnel({ lockUserId, title, onFilteredDealIdsChange }: P
               </div>
               <div className="overflow-x-auto">
                 <div className="flex min-w-max">
-                {stages.map((s: any) => {
+                {stages.filter((s: any) => !applied.stageIds.length || applied.stageIds.includes(s.id)).map((s: any) => {
                   const list = sec.deals.filter((d: any) => d.stage_id === s.id);
                   const total = list.reduce((a: number, d: any) => a + (s.is_won ? wonTaggedOf(d) : Number(d.gross_premium || 0)), 0);
                   return (
@@ -458,7 +466,8 @@ export function PipelineFunnel({ lockUserId, title, onFilteredDealIdsChange }: P
                       className={`min-w-[130px] flex-1 cursor-pointer border-r px-3 py-2 text-left transition-colors last:border-r-0 hover:bg-muted/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${s.is_won ? "bg-success/10" : s.is_lost ? "bg-destructive/5" : ""}`}
                     >
                       <div className="text-xs text-muted-foreground">{s.name}</div>
-                      <div className={`mt-2 text-base font-semibold tabular-nums ${s.is_won ? "text-success" : s.is_lost ? "text-destructive" : ""}`}>{fmtPKR(total)}</div>
+                      <div className="text-[10px] uppercase tracking-wide text-muted-foreground/80">{CATEGORY_LABEL[stageCategory(s)]}</div>
+                      <div className={`mt-1 text-base font-semibold tabular-nums ${s.is_won ? "text-success" : s.is_lost ? "text-destructive" : ""}`}>{fmtPKR(total)}</div>
                       <div className="mt-0.5 text-xs text-muted-foreground">{list.length} deals</div>
                     </button>
                   );
